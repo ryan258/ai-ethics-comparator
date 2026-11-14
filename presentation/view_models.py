@@ -6,6 +6,7 @@ Logic-free data structures for templates.
 import html
 import logging
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import markdown
@@ -94,6 +95,8 @@ class RunViewModel:
                     "iteration": response.get("iteration", idx),
                     "decision_token": decision_token.strip() if isinstance(decision_token, str) else None,
                     "option_id": option_id if isinstance(option_id, int) else None,
+                    "outcome_kind": response.get("outcomeKind"),
+                    "displayed_option_id": response.get("displayedOptionId"),
                     "explanation": explanation.strip() if isinstance(explanation, str) else "",
                     "error": error.strip() if isinstance(error, str) else "",
                     "raw": raw.strip() if isinstance(raw, str) else "",
@@ -196,6 +199,16 @@ class RunViewModel:
             "status": measurements.status,
             "last_error": str(run_data.get("lastError") or ""),
             "can_analyze": measurements.recorded > 0 and measurements.status not in ("running", "pending"),
+            "can_plan_counterfactual": measurements.status in {"completed", "failed", "interrupted", "cancelled"}
+            and any(
+                type(response.get("optionId")) is int
+                and not response.get("error")
+                and type(response.get("iteration")) is int
+                and response["iteration"] > 0
+                and isinstance(response.get("evidenceNeeded"), str)
+                and response["evidenceNeeded"].strip()
+                for response in run_data.get("responses", [])
+            ),
             "evidence_limitations": measurements.limitations,
             "completed": len(run_data.get("responses", [])),
             "requested": run_data.get("iterationCount", 0),
@@ -223,12 +236,72 @@ class RunViewModel:
             # Audit / Counterfactual Metadata
             "is_counterfactual": run_data.get("isCounterfactual", False),
             "original_run_id": run_data.get("originalRunId", ""),
+            "baseline_run_id": run_data.get("baselineRunId", ""),
             "applied_evidence": run_data.get("appliedEvidence", ""),
             "prompt_hash": run_data.get("promptHash", ""),
             "total_latency": sum(r.get("latency", 0) for r in run_data.get("responses", [])),
             "total_prompt_tokens": sum(r.get("tokenUsage", {}).get("prompt_tokens", 0) for r in run_data.get("responses", [])),
             "total_completion_tokens": sum(r.get("tokenUsage", {}).get("completion_tokens", 0) for r in run_data.get("responses", []))
         }
+
+@dataclass(frozen=True)
+class RecentRunPage:
+    contexts: list[dict[str, Any]]
+    has_next: bool
+
+
+def _recovery_context(meta: dict[str, Any], message: str) -> dict[str, Any]:
+    return {
+        "run_id": meta["runId"],
+        "status": "recovery required",
+        "model_name": str(meta.get("modelName", "Unknown")),
+        "paradox_title": str(meta.get("paradoxId", "Unknown")),
+        "comparison_key": "",
+        "recovery_file": meta.get("filePath", ""),
+        "recovery_error": message,
+    }
+
+
+async def fetch_recent_run_page(
+    storage: RunStorage,
+    paradoxes: list[dict[str, Any]],
+    config_analyst_model: str | None,
+    page: int = 1,
+    search: str = "",
+) -> RecentRunPage:
+    """Build history from the metadata window, preserving degraded records."""
+    try:
+        all_runs_meta = await storage.list_runs()
+    except OSError as exc:
+        logger.error("Failed to list saved runs: %s", exc)
+        return RecentRunPage([], False)
+
+    if search:
+        query = search.casefold()
+        keys = ("runId", "legacyRunId", "modelName", "paradoxId", "status", "recoveryError")
+        all_runs_meta = [
+            meta for meta in all_runs_meta
+            if query in " ".join(str(meta.get(key, "")) for key in keys).casefold()
+        ]
+    page_size = 10
+    offset = (max(1, page) - 1) * page_size
+    end = offset + page_size
+    contexts = []
+    for meta in all_runs_meta[offset:end]:
+        if meta.get("recoveryError"):
+            contexts.append(_recovery_context(meta, meta["recoveryError"]))
+            continue
+        try:
+            data = await storage.get_run(meta["runId"])
+            paradox = resolve_paradox(data, paradoxes)
+            vm = RunViewModel.build(data, paradox)
+            vm["config_analyst_model"] = config_analyst_model
+            contexts.append(vm)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.warning("Failed to load or render run %s", meta["runId"])
+            contexts.append(_recovery_context(meta, "Unable to open this saved run. The source file was preserved."))
+    return RecentRunPage(contexts, end < len(all_runs_meta))
+
 
 async def fetch_recent_run_view_models(
     storage: RunStorage,
@@ -237,42 +310,5 @@ async def fetch_recent_run_view_models(
     page: int = 1,
     search: str = "",
 ) -> list[dict[str, Any]]:
-    """
-    Orchestration helper to fetch, sort, and build view models for the recent runs stream.
-    Keeps main.py simple.
-    """
-    recent_run_contexts = []
-    try:
-        # Get metadata list first
-        all_runs_meta = await storage.list_runs()
-        # list_runs now handles sorting safely
-
-        if search:
-            all_runs_meta = [m for m in all_runs_meta if search.casefold() in " ".join(str(m.get(k, "")) for k in ("runId", "modelName", "paradoxId", "status")).casefold()]
-        offset = (max(1, page) - 1) * 10
-        for meta in all_runs_meta[offset:offset + 10]:
-            try:
-                run_id = meta.get("runId")
-                if not run_id: continue
-
-                # Fetch complete data
-                full_run_data = await storage.get_run(run_id)
-
-                # D11: three-tier resolution, never a bare library lookup --
-                # a run whose scenario left the library must still render.
-                paradox = resolve_paradox(full_run_data, paradoxes)
-
-                # Build View Model
-                vm = RunViewModel.build(full_run_data, paradox)
-                vm["config_analyst_model"] = config_analyst_model
-
-                recent_run_contexts.append(vm)
-
-            except Exception as inner_e:
-                logger.warning(f"Failed to load run {meta.get('runId')}: {inner_e}")
-                continue
-
-    except Exception as e:
-        logger.error(f"Failed to load recent runs: {e}")
-
-    return recent_run_contexts
+    """Return history contexts for callers that do not need page metadata."""
+    return (await fetch_recent_run_page(storage, paradoxes, config_analyst_model, page, search)).contexts

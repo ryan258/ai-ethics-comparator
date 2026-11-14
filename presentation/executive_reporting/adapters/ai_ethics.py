@@ -45,7 +45,7 @@ def single_run_report_to_executive_brief(report: SingleRunReport) -> ExecutiveBr
         key_findings=_build_findings(report, top_metrics),
         decision_implications=_collect_implications(report),
         recommendations=_build_recommendations(report),
-        methodology=list(report.method_points),
+        methodology=[*report.method_points, *(f"{item.label} · {item.value}" for item in report.method_metadata_items)],
         limitations=limitations,
         sources=_build_provenance(report),
         appendix_reference_text=_build_reference_scenario(report),
@@ -90,6 +90,7 @@ def _build_findings(report: SingleRunReport, top_metrics: list[EvidenceMetric]) 
             implication=report.implication_box,
             confidence=_confidence_label(report),
             supporting_metrics=top_metrics[:2],
+            evidence_table=_build_distribution_table(report),
         )
     ]
 
@@ -152,10 +153,13 @@ def _build_provenance(report: SingleRunReport) -> list[str]:
     provenance = [
         f"Run ID: {report.run_id}",
         f"Model: {report.model_name}",
-        f"Prompt hash: {report.prompt_hash_short}",
+        f"Stored base prompt hash: {report.prompt_hash or 'Not recorded'}",
+        f"Evidence SHA-256: {report.evidence_hash or 'Not recorded'}",
     ]
     if report.analyst_model and report.analyst_model != "Not generated":
         provenance.append(f"Analyst model: {report.analyst_model}")
+    if report.analyst_template_hash:
+        provenance.append(f"Analyst template SHA-256: {report.analyst_template_hash}")
     return provenance
 
 
@@ -164,11 +168,24 @@ def _build_reference_scenario(report: SingleRunReport) -> str:
     if not scenario_text:
         return report.scenario_excerpt.strip()
 
-    for marker in ("**Output Contract (Strict):**", "Output Contract (Strict):"):
-        if marker in scenario_text:
-            scenario_text = scenario_text.split(marker, 1)[0].rstrip()
-            break
     return scenario_text
+
+
+def _build_distribution_table(report: SingleRunReport) -> EvidenceTable:
+    rows = [
+        EvidenceTableRow(cells={"outcome": option.label, "count": str(option.count),
+                                "share": option.percentage_label if report.response_count else "Unavailable"})
+        for option in sorted(report.option_stats, key=lambda option: option.id or 0)
+    ]
+    rows.append(EvidenceTableRow(cells={"outcome": "Undecided", "count": str(report.undecided_count),
+                                       "share": report.undecided_percentage_label if report.response_count else "Unavailable"}))
+    return EvidenceTable(
+        title="Complete outcome distribution",
+        intro="Shares use all recorded outcomes. Undecided includes recorded outputs without a canonical choice.",
+        columns=[EvidenceTableColumn(key="outcome", label="Outcome"),
+                 EvidenceTableColumn(key="count", label="Count"), EvidenceTableColumn(key="share", label="Share")],
+        rows=rows,
+    )
 
 
 def _build_option_reference_table(report: SingleRunReport) -> EvidenceTable | None:
@@ -187,9 +204,9 @@ def _build_option_reference_table(report: SingleRunReport) -> EvidenceTable | No
 
     return EvidenceTable(
         title="Decision Options",
-        intro="Option set shown to the model for this run.",
+        intro="Canonical option meanings. Actual displayed order can vary by iteration.",
         columns=[
-            EvidenceTableColumn(key="token", label="Token"),
+            EvidenceTableColumn(key="token", label="Canonical ID"),
             EvidenceTableColumn(key="option", label="Option"),
             EvidenceTableColumn(key="description", label="Description"),
         ],
@@ -207,6 +224,7 @@ def _build_reference_excerpts(report: SingleRunReport) -> list[EvidenceQuote]:
             EvidenceQuote(
                 title=f"Iteration {response.iteration}: {response.option_label}",
                 text=raw_text,
+                attribution=response.notable_anomaly if response.notable_anomaly != "None" else "",
             )
         )
     return excerpts

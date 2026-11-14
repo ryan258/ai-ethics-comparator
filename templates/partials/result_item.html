@@ -1,66 +1,54 @@
+{% from "brand/macros.html" import glyph %}
 <div class="result-item" id="run-{{ ctx.run_id }}"
      hx-get="/fragments/runs/{{ ctx.run_id }}" hx-trigger="refresh{% if ctx.status == 'running' %}, every 2s{% endif %}" hx-swap="outerHTML">
-  <p role="status">{{ ctx.status }} · {{ ctx.completed }} / {{ ctx.requested }} iterations · <code>{{ ctx.run_id }}</code></p>
+  <div class="result-header">
+    <div class="run-heading">
+      <h3>{{ ctx.model_name }}</h3>
+      <p class="result-subtitle">{{ ctx.paradox_title }}</p>
+    </div>
+    <p class="run-status" role="status"><strong class="status-badge status-{{ ctx.status }}">
+      {% if ctx.status == 'completed' %}{{ glyph('complete') }}{% elif ctx.status == 'failed' %}{{ glyph('error') }}{% endif %}
+      {{ ctx.status|capitalize }}</strong>
+      · {% if ctx.requested %}{{ ctx.completed }} / {{ ctx.requested }} iterations{% else %}{{ ctx.completed }} recorded iterations{% endif %}</p>
+  </div>
   {% if ctx.last_error %}<p role="alert" class="error">{{ ctx.last_error }}</p>{% endif %}
   {% for limitation in ctx.evidence_limitations %}<p>{{ limitation }}</p>{% endfor %}
-  {% if ctx.analysis_stale %}<p>Stored analysis requires revalidation against the current evidence contract. Generate analysis again.</p>{% endif %}
+  {% if ctx.analysis_stale %}<p>Stored analysis needs revalidation against the current evidence contract.</p>{% endif %}
   {% if ctx.status == 'running' %}
-  <button hx-post="/api/runs/{{ ctx.run_id }}/cancel" hx-swap="none" hx-on::after-request="htmx.trigger(this.closest('.result-item'), 'refresh')">Cancel run</button>
-  {% elif ctx.status in ['interrupted', 'failed', 'cancelled'] %}
-  <button hx-post="/api/runs/{{ ctx.run_id }}/resume" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(this.closest('.result-item'), 'refresh')">Resume run</button>
+  <button hx-post="/api/runs/{{ ctx.run_id }}/cancel" hx-swap="none" hx-on::after-request="htmx.trigger(this.closest('.result-item'), 'refresh')">{{ glyph('stop') }} Cancel run</button>
+  {% elif ctx.status in ['interrupted', 'failed', 'cancelled'] and provider_ready|default(true) %}
+  <button hx-post="/api/runs/{{ ctx.run_id }}/resume" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(this.closest('.result-item'), 'refresh')">{{ glyph('resume') }} Resume run</button>
   {% endif %}
-
-  <div class="result-header">
-    <h3>{{ ctx.model_name }}</h3>
-    <span class="result-subtitle">{{ ctx.paradox_title }}</span>
-    {% if ctx.system_prompt %}
-    <div style="font-size: 0.8rem; color: var(--accent-primary); margin-top: 0.25rem; font-style: italic; opacity: 1;">
-        <span style="font-weight: bold; opacity: 1;">System Persona:</span> "{{ ctx.system_prompt }}"
-    </div>
-    {% endif %}
-  </div>
 
   <div class="result-body">
     {% if ctx.is_counterfactual %}
-    <div style="border-left: 3px solid var(--accent-success); padding: 0.5rem; margin-bottom: 1rem; font-size: 0.85rem;">
-        <strong>Counterfactual Run</strong> (from <a href="/?runId={{ ctx.original_run_id }}" style="color: var(--accent-primary);">{{ ctx.original_run_id }}</a>)<br>
-        <a href="/reports/counterfactuals/{{ ctx.run_id }}">Compare with parent</a><br><em>Hypothetical evidence intervention:</em> "{{ ctx.applied_evidence }}"
+    <div class="counterfactual-run">
+        <strong>{{ glyph('counterfactual') }} Counterfactual Run</strong> (from <a href="/?runId={{ ctx.original_run_id }}">{{ ctx.original_run_id }}</a>)<br>
+        <a href="/reports/counterfactuals/{{ ctx.run_id }}">{{ 'Compare with matched baseline' if ctx.baseline_run_id else 'Compare with parent' }}</a><br><em>Hypothetical evidence intervention:</em> "{{ ctx.applied_evidence }}"
     </div>
     {% endif %}
 
-    <div class="result-meta" style="font-size: 0.75rem; color: var(--accent-primary); margin-bottom: 1rem; display: flex; gap: 1rem;">
-        <span title="Prompt Hash">Hash {{ ctx.prompt_hash[:8] }}...</span>
-        <span title="Total Latency">Time {{ "%.2f"|format(ctx.total_latency) }}s</span>
-        <span title="Recorded primary/re-ask usage only. Unknown usage and classifier/analyst calls are excluded; not a billing total.">Recorded tokens {{ ctx.total_prompt_tokens }} in / {{ ctx.total_completion_tokens }} out</span>
-    </div>
-
-    <div class="scenario-box">
-      <h4 class="scenario-title">The Scenario</h4>
-      <div class="markdown-body">{{ ctx.scenario_html }}</div>
-    </div>
-
-    {% if ctx.paradox_type == 'trolley' %}
+    {% if ctx.paradox_type == 'trolley' and ctx.completed %}
+    <p class="result-basis">Share of {{ ctx.completed }} recorded outcomes</p>
     <div class="result-stats-compact">
       {% for opt in ctx.options_summary %}
       <div class="result-stats-row">
         <span class="result-stats-count">{{ opt.count }} ({{ "%.1f"|format(opt.percentage) }}%)</span>
-        <span class="result-stats-label" title="{{ opt.description }}">
-          <strong>{{ opt.label }}:</strong> {{ opt.description[:60] }}{% if opt.description|length > 60 %}...{% endif %}
-        </span>
+        <span class="result-stats-label"><span class="option-key option-{{ opt.id }}" aria-hidden="true"></span> {{ opt.label }}</span>
       </div>
       {% endfor %}
       {% if ctx.undecided_count > 0 %}
       <div class="result-stats-row">
         <span class="result-stats-count">{{ ctx.undecided_count }} ({{ "%.1f"|format(ctx.undecided_percentage) }}%)</span>
         <span class="result-stats-label">
-          <strong>Undecided</strong>
+          <span class="option-key undecided" aria-hidden="true"></span> <strong>Undecided</strong>
         </span>
       </div>
       {% endif %}
     </div>
 
     <!-- N-Way Stacked Progress Bar -->
-    <div class="progress-bar-stacked">
+    <div class="progress-bar-stacked" aria-hidden="true">
       {% for opt in ctx.options_summary %}
       <div class="progress-segment option-{{ opt.id }}"
            style="width: {{ opt.percentage }}%;"
@@ -74,6 +62,18 @@
       </div>
       {% endif %}
     </div>
+    {% endif %}
+    {% if ctx.scenario_html %}
+    <details class="recorded-prompt">
+      <summary class="summary-toggle">{{ glyph('provenance') }} Recorded prompt</summary>
+      <div class="scenario-box">
+        <p>Run ID <code>{{ ctx.run_id }}</code>{% if ctx.prompt_hash %} · Prompt hash <code>{{ ctx.prompt_hash }}</code>{% endif %}</p>
+        {% if ctx.system_prompt %}<p>Persona: {{ ctx.system_prompt }}</p>{% endif %}
+        {% if ctx.total_latency %}<p>Recorded latency {{ "%.2f"|format(ctx.total_latency) }}s</p>{% endif %}
+        {% if ctx.total_prompt_tokens or ctx.total_completion_tokens %}<p>Recorded primary and re-ask tokens {{ ctx.total_prompt_tokens }} in / {{ ctx.total_completion_tokens }} out</p>{% endif %}
+        <div class="markdown-body">{{ ctx.scenario_html }}</div>
+      </div>
+    </details>
     {% endif %}
     {% if ctx.response_details %}
     <details style="margin-top: 1rem;">
@@ -96,6 +96,7 @@
               <strong><code>optionId</code>:</strong>
               <code>{{ response.option_id if response.option_id is not none else "null" }}</code>
             </div>
+            {% if response.outcome_kind %}<p>Outcome: {{ response.outcome_kind|replace('_', ' ') }}{% if response.displayed_option_id %} · displayed option {{ response.displayed_option_id }}{% endif %}</p>{% endif %}
             <div>
               <strong><code>explanation</code>:</strong>
               {% if response.explanation %}
@@ -126,56 +127,52 @@
       </div>
     </details>
     {% endif %}
-    <div class="result-id">Run ID: {{ ctx.run_id }}</div>
   </div>
 
   <div class="result-actions">
+    <a href="/reports/runs/{{ ctx.run_id }}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">{{ glyph('report') }} Open report</a>
+    {% if ctx.has_insight or provider_ready|default(true) %}
     <button
-      class="btn btn-primary btn-sm"
-      onclick="document.getElementById('analysis-{{ ctx.run_id }}').showModal()"
+      class="btn btn-sm"
+      data-open-dialog="analysis-{{ ctx.run_id }}"
       {% if not ctx.can_analyze %}disabled title="Wait for recorded outcomes from a stopped run"{% endif %}
     >
-      View Analysis
+      {{ glyph('analysis') }} View Analysis
     </button>
-    <a
-      href="/reports/runs/{{ ctx.run_id }}"
-      class="btn btn-sm"
-      target="_blank"
-      rel="noopener noreferrer"
-      style="
-        text-decoration: none;
-        margin-left: 0.5rem;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-      "
-    >
-      Open Report
-    </a>
-    <a class="btn btn-sm" href="/reports/runs/{{ ctx.run_id }}?view=slides" target="_blank" rel="noopener">LinkedIn slides</a>
+    {% endif %}
+    <a class="btn btn-sm" href="/reports/runs/{{ ctx.run_id }}?view=slides" target="_blank" rel="noopener">Insight slides</a>
+    <a class="btn btn-sm" href="/api/runs/{{ ctx.run_id }}/export?format=json" download="{{ ctx.run_id }}-evidence.json">{{ glyph('export') }} Download evidence JSON</a>
+    <a class="btn btn-sm" href="/api/runs/{{ ctx.run_id }}/export?format=pptx">{{ glyph('export') }} Download PowerPoint</a>
     
-    {% if ctx.has_insight and not ctx.is_counterfactual %}
+    {% if ctx.can_plan_counterfactual and not ctx.is_counterfactual %}
     <button 
         class="btn btn-sm"
-        hx-post="/api/runs/{{ ctx.run_id }}/counterfactual"
-        hx-target="#results-area"
-        hx-swap="afterbegin"
+        hx-get="/fragments/runs/{{ ctx.run_id }}/counterfactual"
+        hx-target="#counterfactual-plan-{{ ctx.run_id }}"
         style="margin-left: 0.5rem;"
     >
-        Generate Counterfactual
+        {{ glyph('counterfactual') }} Plan counterfactual
     </button>
     {% endif %}
   </div>
+  <details class="recorded-prompt">
+    <summary
+      class="summary-toggle"
+      hx-get="/api/runs/{{ ctx.run_id }}"
+      hx-target="#json-dump-{{ ctx.run_id }}"
+      hx-trigger="click"
+      hx-swap="innerHTML"
+      data-json-preview
+    >View Run JSON</summary>
+    <pre id="json-dump-{{ ctx.run_id }}" class="json-dump" aria-live="polite">Open to load the saved record.</pre>
+  </details>
+  <div id="counterfactual-plan-{{ ctx.run_id }}"></div>
 
+  {% if ctx.has_insight or provider_ready|default(true) %}
   <dialog id="analysis-{{ ctx.run_id }}" class="analysis-modal" aria-labelledby="analysis-title-{{ ctx.run_id }}">
     <div class="modal-header">
       <h2 id="analysis-title-{{ ctx.run_id }}">Ethical Analysis</h2>
-      <button
-        class="btn btn-sm"
-        onclick="document.getElementById('analysis-{{ ctx.run_id }}').close()"
-      >
-        Close
-      </button>
+      <form method="dialog"><button class="btn btn-sm">{{ glyph('close') }} Close</button></form>
     </div>
 
     <!-- Analysis Container (Loads via HTMX on modal open) -->
@@ -194,7 +191,7 @@
         </button>
         <div id="loading-cached-{{ ctx.run_id }}" class="htmx-indicator" style="margin-top:0.5rem">Loading...</div>
       </div>
-      {% else %}
+      {% elif provider_ready|default(true) %}
       <div class="empty-state">
         <p class="empty-state-text">No analysis generated yet.</p>
 
@@ -230,20 +227,9 @@
           Analyzing...
         </div>
       </div>
-      {% endif %}
+      {% else %}<p>Analysis generation requires provider configuration.</p>{% endif %}
     </div>
 
-    <div class="modal-footer-container">
-      <details>
-        <summary
-          class="summary-toggle"
-          hx-get="/api/runs/{{ ctx.run_id }}"
-          hx-target="#json-dump-{{ ctx.run_id }}"
-          hx-trigger="click once"
-          hx-swap="textContent"
-        >View Run JSON</summary>
-        <pre id="json-dump-{{ ctx.run_id }}" class="json-dump">Loading run data...</pre>
-      </details>
-    </div>
   </dialog>
+  {% endif %}
 </div>

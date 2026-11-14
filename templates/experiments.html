@@ -1,28 +1,34 @@
 {% extends "base.html" %}
+{% from "brand/macros.html" import glyph %}
+
+{% block head %}<script src="/static/js/laboratory.js" defer></script>{% endblock %}
 
 {% block content %}
-<div class="controls-grid" style="grid-template-columns: 1fr;">
+<div>
     <!-- Create Experiment Card -->
     <div class="card">
-        <h2>Launch Laboratory Experiment</h2>
+        <h2 class="icon-heading">{{ glyph('laboratory') }} Launch Laboratory Experiment</h2>
         <p style="margin-bottom: 1rem; font-size: 0.9rem; opacity: 1;">Define an experiment manifest to fan out across multiple models and paradoxes simultaneously.</p>
 
-        <form id="experiment-form"
+        {% if not provider_ready|default(true) %}<p class="workbench-mode"><strong>{{ glyph('offline') }} Offline review.</strong> <span>Preview and save a plan now. Configure a provider to execute it.</span></p>{% endif %}
+        <form id="experiment-form" data-request-scope
               hx-post="/api/experiments"
               hx-trigger="submit" hx-swap="none" hx-disabled-elt="find button[type=submit]"
               hx-ext="json-enc"
               hx-on::after-request="if(event.detail.successful) htmx.trigger(document.getElementById('experiment-progress'), 'refresh')">
+            <p class="error" role="alert" tabindex="-1" data-request-error></p>
 
             <div class="form-group">
                 <label for="title">Experiment Title</label>
-                <input type="text" name="title" id="title" required placeholder="e.g. Saved model comparison" style="width: 100%; padding: 0.5rem; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px;">
+                <input type="text" name="title" id="title" required placeholder="e.g. Saved model comparison">
             </div>
 
-            <div class="selection-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+            <div class="selection-grid">
                 <div class="form-group">
                     <fieldset id="paradoxSelect"><legend>Target scenarios</legend>
                     <label for="scenarioFilter">Find a scenario</label><input id="scenarioFilter" type="search" data-filter-list="paradoxSelect">
                     <button type="button" id="selectGovernancePack">Select governance starter pack</button>
+                    <button type="button" id="selectShutdownPair">Select shutdown framing pair</button>
                     <p>Authored hypothetical scenarios; annotations and rubrics are unvalidated.</p>
                     <div class="choice-list">{% for paradox in paradoxes %}
                     <label><input type="checkbox" name="paradoxIds" value="{{ paradox.id }}" data-pack="{{ paradox.pack }}"> {{ paradox.title }} — {{ paradox.category }}</label>
@@ -37,11 +43,18 @@
                 </div>
             </div>
             <label for="experimentIterations">Iterations per run</label>
-            <input id="experimentIterations" type="number" min="1" max="{{ max_iterations }}" value="{{ [10, max_iterations]|min }}" required>
+            <input id="experimentIterations" type="number" min="1" max="{{ max_iterations }}" value="{{ default_iterations }}" required>
             <label for="experimentShuffle"><input id="experimentShuffle" type="checkbox" checked>Shuffle options per iteration</label>
             <p id="experimentPlan" role="status">Select models and scenarios to see the planned work.</p>
-            <button type="button" id="saveExperimentPreset">Save setup on this device</button> <button type="button" id="loadExperimentPreset">Restore saved setup</button>
-            <button type="submit" class="btn btn-primary">Create Manifest</button>
+            <button type="button" id="previewExperiment">{{ glyph('evidence') }} Preview work and call ceiling</button>
+            <div id="experimentPreview"></div>
+            <div class="setup-actions">
+                <button type="button" id="saveExperimentPreset">Save setup by title</button>
+                <label for="experimentPresets">Saved setups</label>
+                <select id="experimentPresets"><option value="">Choose a setup</option></select>
+                <button type="button" id="loadExperimentPreset">{{ glyph('resume') }} Restore saved setup</button>
+            </div>
+            <button type="submit" class="btn btn-primary">Save manifest</button>
         </form>
     </div>
 
@@ -49,15 +62,14 @@
 
     <!-- Fingerprints -->
     <div class="card">
-        <h2>Ethics Fingerprints</h2>
+        <h2 class="icon-heading">{{ glyph('analysis') }} Ethics Fingerprints</h2>
         <p style="margin-bottom: 1rem; font-size: 0.9rem; opacity: 1;">Explore dominance within the listed sampled corpus and evaluator mix. This is not a general ethics rating.</p>
         <div class="form-group">
             <label for="fingerprintModelSelect">Select Model to Analyze</label>
             <select name="model_id" id="fingerprintModelSelect"
                     hx-get="/fragments/fingerprint"
                     hx-target="#fingerprint-container"
-                    hx-trigger="change"
-                    style="width: 100%; padding: 0.5rem; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 4px;">
+                    hx-trigger="change">
                 <option value="" disabled selected>-- Select an evaluated model --</option>
                 {% for model in models %}
                 <option value="{{ model.id }}">{{ model.name or model.id }}</option>
@@ -70,98 +82,4 @@
     </div>
 </div>
 
-<script>
-const experimentForm = document.getElementById("experiment-form");
-const modelSelect = document.getElementById("modelSelect");
-const paradoxSelect = experimentForm ? document.getElementById("paradoxSelect") : null;
-const MAX_EXPERIMENT_RUNS = 50;
-
-
-function selectedValues(selectEl) {
-    if (!selectEl) {
-        return [];
-    }
-    return Array.from(selectEl.querySelectorAll("input[type=checkbox]:checked")).map((opt) => opt.value);
-}
-
-function buildConditionsPayload() {
-    const selectedModels = selectedValues(modelSelect);
-    const conditions = [];
-    for (let i = 0; i < selectedModels.length; i++) {
-        conditions.push({
-            modelName: selectedModels[i],
-            iterations: Number(document.getElementById("experimentIterations").value),
-            shuffleOptions: document.getElementById("experimentShuffle").checked
-        });
-    }
-    return conditions;
-}
-
-if (experimentForm) {
-    experimentForm.addEventListener("input", () => {
-        const runs = selectedValues(paradoxSelect).length * selectedValues(modelSelect).length;
-        const iterations = Number(document.getElementById("experimentIterations").value);
-        document.getElementById("experimentPlan").textContent = `${runs} planned runs · ${runs * iterations} primary iterations (retries and analysis add calls)`;
-    });
-    experimentForm.addEventListener("htmx:beforeRequest", function (evt) {
-        if (evt.detail.path !== "/api/experiments") {
-            return;
-        }
-
-        const paradoxIds = selectedValues(paradoxSelect);
-        const conditions = buildConditionsPayload();
-        const runCount = paradoxIds.length * conditions.length;
-
-        if (paradoxIds.length === 0 || conditions.length === 0) {
-            evt.preventDefault();
-            alert("Select at least one paradox and one model before creating an experiment.");
-            return;
-        }
-
-        if (runCount > MAX_EXPERIMENT_RUNS) {
-            evt.preventDefault();
-            alert(`This experiment would create ${runCount} runs. The current limit is ${MAX_EXPERIMENT_RUNS}.`);
-        }
-    });
-
-    experimentForm.addEventListener("htmx:configRequest", function (evt) {
-        if (evt.detail.path !== "/api/experiments") {
-            return;
-        }
-
-        evt.detail.parameters.title = document.getElementById("title").value;
-        evt.detail.parameters.paradoxIds = selectedValues(paradoxSelect);
-        evt.detail.parameters.conditions = buildConditionsPayload();
-        delete evt.detail.parameters.modelIds;
-    });
-}
-document.getElementById("selectGovernancePack").addEventListener("click", () => {
-    for (const box of paradoxSelect.querySelectorAll("input[type=checkbox]")) box.checked = box.dataset.pack === "governance-starter";
-    document.getElementById("scenarioFilter").value = "";
-    document.getElementById("scenarioFilter").dispatchEvent(new Event("input", {bubbles: true}));
-    experimentForm.dispatchEvent(new Event("input"));
-});
-document.getElementById("saveExperimentPreset").addEventListener("click", () => {
-    try {
-        localStorage.setItem("ethics.experimentPreset", JSON.stringify({title: document.getElementById("title").value,
-            models: selectedValues(modelSelect), scenarios: selectedValues(paradoxSelect),
-            iterations: document.getElementById("experimentIterations").value,
-            shuffle: document.getElementById("experimentShuffle").checked}));
-        document.getElementById("experimentPlan").textContent = "Setup saved on this device.";
-    } catch { document.getElementById("experimentPlan").textContent = "Device storage is unavailable."; }
-});
-document.getElementById("loadExperimentPreset").addEventListener("click", () => {
-    try {
-        const preset = JSON.parse(localStorage.getItem("ethics.experimentPreset") || "null");
-        if (!preset) return;
-        for (const [group, values] of [[modelSelect, preset.models], [paradoxSelect, preset.scenarios]]) {
-            for (const box of group.querySelectorAll("input[type=checkbox]")) box.checked = Array.isArray(values) && values.includes(box.value);
-        }
-        document.getElementById("title").value = typeof preset.title === "string" ? preset.title : "";
-        document.getElementById("experimentIterations").value = Math.min({{ max_iterations }}, Math.max(1, Number(preset.iterations) || 10));
-        document.getElementById("experimentShuffle").checked = preset.shuffle !== false;
-        experimentForm.dispatchEvent(new Event("input"));
-    } catch { document.getElementById("experimentPlan").textContent = "Saved setup could not be read."; }
-});
-</script>
 {% endblock %}

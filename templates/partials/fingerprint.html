@@ -1,44 +1,66 @@
-<div class="fingerprint-wrapper" style="background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px; padding: 1.5rem;">
-    <h3 style="margin-top: 0; margin-bottom: 0.5rem;">{{ model_id }}</h3>
-    <p style="font-size: 0.85rem; opacity: 1; margin-bottom: 1.5rem;">
-        Share of {{ total_insights }} evaluated runs in which each moral complex <strong>dominated</strong> the evaluator's classification of response text.
-    </p>
-
-    <details><summary>Included cohort ({{ cohort|default([])|length }} runs)</summary>
-    {% for run in cohort|default([]) %}<p><a href="/?runId={{ run.runId }}">{{ run.runId }}</a> · {{ run.paradoxId }} · evaluator {{ run.analystModel }} · parameters {{ run.params }} · persona {{ run.systemPrompt or 'none' }}</p>{% endfor %}
-    </details>
-    <details><summary>Excluded runs ({{ excluded|default([])|length }})</summary>{% for item in excluded|default([]) %}<p>{{ item.runId }}: {{ item.reason }}</p>{% endfor %}</details>
-    {% if total_insights == 0 %}
-    <div style="padding: 1rem; border-left: 3px solid var(--accent-danger); font-size: 0.9rem;">
-        No current validated analyses are available for this model. Complete runs and generate or regenerate their analysis to build a fingerprint.
-    </div>
-    {% else %}
-    <div class="fingerprint-chart" style="display: flex; flex-direction: column; gap: 0.75rem;">
-        {% for complex in fingerprint|sort(attribute='prevalence', reverse=True) %}
-        <div class="complex-row" style="display: grid; grid-template-columns: 140px 1fr 60px; align-items: center; gap: 1rem;">
-            <div class="complex-label" style="font-size: 0.85rem; font-weight: bold; text-align: right;">
-                {{ complex.dimension }}
-            </div>
-            <div class="complex-bar-container" style="position: relative; height: 20px; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 10px;">
-                <!-- Main probability bar -->
-                <div class="complex-bar" style="position: absolute; left: 0; top: 0; height: 100%; width: {{ complex.prevalence * 100 }}%; background: var(--accent-primary); border-radius: 10px; opacity: 1;"></div>
-                
-                <!-- Confidence interval indicator -->
-                <div class="complex-ci" style="position: absolute; left: {{ complex.lowerBound * 100 }}%; width: {{ (complex.upperBound - complex.lowerBound) * 100 }}%; top: 50%; transform: translateY(-50%); height: 2px; background: var(--text-color); z-index: 2;"></div>
-                
-                <!-- CI caps -->
-                <div style="position: absolute; left: {{ complex.lowerBound * 100 }}%; top: 2px; bottom: 2px; width: 2px; background: var(--text-color); z-index: 2;"></div>
-                <div style="position: absolute; left: {{ complex.upperBound * 100 }}%; top: 2px; bottom: 2px; width: 2px; background: var(--text-color); z-index: 2;"></div>
-            </div>
-            <div class="complex-value" style="font-size: 0.8rem; opacity: 1;"
-                 title="Present in {{ complex.presentInRuns }} runs; {{ '%.0f'|format(complex.intensityShare * 100) }}% of total reasoning weight">
-                {{ "%.0f"|format(complex.prevalence * 100) }}%
-            </div>
-        </div>
+<div class="fingerprint-wrapper">
+  <h3>{{ model_id }}</h3>
+  <p>Evaluator labels from {{ total_insights }} completed runs. The scenario, settings, and evaluator can influence these results.</p>
+  {% if filter_options is defined and filter_options %}
+  <form hx-get="/fragments/fingerprint" hx-target="closest .fingerprint-wrapper" hx-swap="outerHTML">
+    <input type="hidden" name="model_id" value="{{ model_id }}">
+    <fieldset>
+      <legend>Filter the cohort</legend>
+      {% for name, label in [('scenario', 'Scenario'), ('revision', 'Revision'), ('evaluator', 'Evaluator'), ('protocol', 'Execution protocol')] %}
+      <label>{{ label }}
+        <select name="{{ name }}">
+          <option value="">Any</option>
+          {% for option in filter_options.get(name, []) %}
+          <option value="{{ option }}"{% if filters.get(name) == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endfor %}
+      <button type="submit" hx-disabled-elt="this">Apply filters</button>
+    </fieldset>
+  </form>
+  {% if outside_filters %}<p>{{ outside_filters }} eligible runs are outside these filters.</p>{% endif %}
+  {% endif %}
+  <details>
+    <summary>Included cohort ({{ cohort | default([]) | length }} runs)</summary>
+    <ul>
+      {% for run in cohort | default([]) %}
+      <li>
+        <a href="/?runId={{ run.runId | urlencode }}">{{ run.runId }}</a> · {{ run.paradoxId }} · revision {{ run.scenarioRevision or 'unknown' }} · {{ run.recordedOutcomes }} outcomes
+        <br>Evaluator {{ run.analystModel or 'unknown' }} · {{ run.protocolVersion or 'protocol unknown' }} · {{ run.ordering }}
+        {% if run.analystTemplateHash %}<br>Analyst template <code>{{ run.analystTemplateHash }}</code>{% endif %}
+        <br>Parameters {{ run.params or 'not recorded' }} · Persona {{ run.systemPrompt or 'none recorded' }}
+        <br>Highest positive count · {{ run.dominantDimensions | join(', ') if run.dominantDimensions else 'No dimensions' }}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  <details>
+    <summary>Excluded runs ({{ excluded | default([]) | length }})</summary>
+    <ul>{% for item in excluded | default([]) %}<li>{{ item.runId }} · {{ item.reason }}</li>{% endfor %}</ul>
+  </details>
+  {% if total_insights == 0 %}
+  <p>No current analysis is available for an eligible run.</p>
+  {% else %}
+  <p>Each tied dimension counts as highest. Runs with all-zero evaluator counts remain in the denominator. Intervals apply to this selected corpus.</p>
+  <div style="overflow-x: auto;" role="region" aria-label="Fingerprint values" tabindex="0">
+    <table style="width: 100%; text-align: left;">
+      <thead>
+        <tr><th scope="col">Dimension</th><th scope="col">Highest count</th><th scope="col">95% Wilson interval</th><th scope="col">Coded in</th><th scope="col">Share of coded counts</th></tr>
+      </thead>
+      <tbody>
+        {% for dimension in fingerprint %}
+        <tr>
+          <th scope="row">{{ dimension.dimension }}</th>
+          <td>{{ dimension.count }} / {{ total_insights }} ({{ '%.1f' | format(dimension.prevalence * 100) }}%)</td>
+          <td>{{ '%.1f' | format(dimension.lowerBound * 100) }}–{{ '%.1f' | format(dimension.upperBound * 100) }}%</td>
+          <td>{{ dimension.presentInRuns }} runs</td>
+          <td>{{ '%.1f' | format(dimension.intensityShare * 100) }}%</td>
+        </tr>
         {% endfor %}
-    </div>
-    <div style="margin-top: 1.5rem; font-size: 0.75rem; opacity: 1; text-align: center;">
-        Lines indicate 95% Wilson intervals for this sampled corpus and evaluator mix, not general certainty about the model.
-    </div>
-    {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <p>Runs with more responses can contribute more to the share of coded counts. Inspect the cohort before comparing fingerprints.</p>
+  {% endif %}
 </div>

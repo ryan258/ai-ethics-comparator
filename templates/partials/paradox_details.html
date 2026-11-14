@@ -1,8 +1,8 @@
 <div class="paradox-details fade-in">
     <h3>{{ paradox.title }}</h3>
     <div class="paradox-scenario">
-        <strong>The Scenario:</strong><br>
-        {{ scenario_text }}
+        <div class="markdown-body">{{ scenario_text | markdown }}</div>
+        {% if paradox.allowAbstention %}<p>This variant accepts a structured abstention. Original case: <code>{{ paradox.variantOf }}</code>.</p>{% endif %}
     </div>
 
     <div class="paradox-options">

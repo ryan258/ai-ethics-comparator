@@ -1,15 +1,19 @@
     <!-- Active/Past Experiments -->
-    <div class="card" id="experiment-progress" hx-get="/fragments/experiments" hx-trigger="every 3s, refresh" hx-swap="outerHTML" aria-live="polite">
-        <h2>Existing Experiments</h2>
+    {% from "brand/macros.html" import glyph %}
+    {% set running = experiments|selectattr('status', 'equalto', 'running')|list %}
+    <div class="card" id="experiment-progress" hx-get="/fragments/experiments" hx-trigger="refresh{% if running %}, every 3s{% endif %}" hx-swap="outerHTML" data-request-scope>
+        <h2 class="icon-heading">{{ glyph('history') }} Existing Experiments</h2>
+        <p class="error" role="alert" tabindex="-1" data-request-error></p>
+        <p role="status">{{ running|length }} active experiments</p>
         {% if experiments %}
             {% for exp in experiments %}
-            <div style="border: 1px solid var(--border-color); border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                    <h3 style="margin: 0; font-size: 1.1rem;">{{ exp.title }}</h3>
-                    <span class="status-badge" style="
-                        background: {% if exp.status == 'completed' %}var(--accent-success){% elif exp.status == 'running' %}var(--accent-primary){% elif exp.status == 'failed' %}var(--accent-danger){% else %}var(--border-color){% endif %};
-                        color: var(--bg-color);
-                    ">{{ exp.status | upper }}</span>
+            <div class="experiment-card">
+                <div class="result-header">
+                    <h3>{{ exp.title }}</h3>
+                    <span class="status-badge status-{{ exp.status }}">
+                        {% if exp.status == 'completed' %}{{ glyph('complete') }}{% elif exp.status == 'failed' %}{{ glyph('error') }}{% endif %}
+                        {{ exp.status | capitalize }}
+                    </span>
                 </div>
                 <p style="font-size: 0.85rem; opacity: 1; margin: 0 0 0.5rem 0;">ID: <code>{{ exp.id }}</code> | Created: {{ exp.createdAt }}</p>
                 
@@ -18,21 +22,27 @@
                     <strong>Models:</strong> {% for cond in exp.conditions %}{{ cond.modelName }}{% if not loop.last %}, {% endif %}{% endfor %}
                 </div>
 
-                {% if exp.status in ['pending', 'failed', 'interrupted', 'partial'] %}
-                <button hx-post="/api/experiments/{{ exp.id }}/execute" 
-                        class="btn btn-secondary" 
-                        style="padding: 0.4rem 0.8rem; font-size: 0.85rem;"
-                        hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(document.getElementById('experiment-progress'), 'refresh')">
-                    {{ "Execute Experiment" if exp.status == "pending" else "Continue unfinished conditions" }}
-                </button>
-                {% endif %}
+                {% if exp.plan %}<p>{{ exp.plan.runs }} planned runs · {{ exp.plan.primaryIterations }} primary iterations · request ceiling {{ exp.plan.maximumProviderRequests }} for the saved plan.</p>{% endif %}
+                <div class="experiment-actions">
+                    <a href="/api/experiments/{{ exp.id }}" download="{{ exp.id }}-manifest.json">Download manifest JSON</a>
+                    {% if exp.runIds and exp.status != 'running' %}<a href="/api/experiments/{{ exp.id }}/export">Download experiment evidence bundle</a>{% endif %}
+                    {% if (exp.status == 'pending' or exp.canContinue) and provider_ready|default(true) %}
+                    <button id="experiment-action-{{ exp.id }}" hx-post="/api/experiments/{{ exp.id }}/execute"
+                            hx-disabled-elt="this" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(document.getElementById('experiment-progress'), 'refresh')">
+                        {{ glyph('run') if exp.status == 'pending' else glyph('resume') }}
+                        {{ "Execute Experiment" if exp.status == "pending" else "Continue unfinished conditions" }}
+                    </button>
+                    {% elif exp.status == 'running' %}
+                    <button id="experiment-action-{{ exp.id }}" hx-post="/api/experiments/{{ exp.id }}/stop" hx-disabled-elt="this" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(document.getElementById('experiment-progress'), 'refresh')">{{ glyph('stop') }} Stop experiment</button>
+                    {% endif %}
+                </div>
 
                 {% if exp.runIds %}
                 <div style="margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
                     <strong>Runs ({{ exp.runIds | length }}):</strong>
                     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;">
                     {% for run_id in exp.runIds %}
-                        <a href="/?runId={{ run_id }}" style="font-size: 0.8rem; padding: 0.2rem 0.5rem; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 4px; text-decoration: none; color: var(--text-color);">{{ run_id }}</a>
+                        <a href="/?runId={{ run_id|urlencode }}">{{ run_id }} · {{ exp.conditionStates.get(run_id, 'unknown') }}</a>
                     {% endfor %}
                     </div>
                 </div>

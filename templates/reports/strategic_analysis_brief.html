@@ -1,9 +1,11 @@
+{% from "brand/macros.html" import glyph, report_lockup -%}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{ 'paper' if report.theme == 'light' else 'ink' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ report.title }}</title>
+  <title>{{ report.title }}</title>
+  {% include "brand/report_assets.html" %}
   <style>
     @page {
       margin: 0.8in;
@@ -11,10 +13,10 @@
     }
 
     :root {
-      --ink: {{ "#EBD2BE" if report.theme == "dark" else "#121212" }};
+      --ink: var(--aec-fg);
       --ink-soft: var(--ink);
-      --accent: #A6ACCD;
-      --line: #A6ACCD;
+      --accent: var(--aec-accent);
+      --line: var(--aec-line);
       --paper: {{ "#121212" if report.theme == "dark" else "#EBD2BE" }};
       --panel: var(--paper);
     }
@@ -22,10 +24,14 @@
     body {
       color: var(--ink);
       background: var(--paper);
-      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-      font-size: 10.5pt;
-      line-height: 1.45;
+      font-family: var(--aec-font-body);
+      font-size: 1.125rem;
+      line-height: 1.55;
       margin: 0;
+    }
+
+    @media print {
+      body { font-size: 11pt; line-height: 1.45; }
     }
 
     h1, h2, h3, p {
@@ -40,19 +46,19 @@
     .eyebrow {
       border-bottom: 1.5px solid var(--accent);
       color: var(--accent);
+      font-family: var(--aec-font-code);
       font-size: 10pt;
-      font-weight: 700;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.05em;
+      margin-top: var(--aec-space-6);
       padding-bottom: 0.14in;
       text-transform: uppercase;
     }
 
     .cover h1 {
-      font-size: 26pt;
-      font-weight: 700;
-      line-height: 1.12;
+      font: 400 36pt/1.04 var(--aec-font-display);
       margin-top: 0.48in;
       max-width: 5.4in;
+      overflow-wrap: anywhere;
     }
 
     .cover .subtitle {
@@ -64,8 +70,10 @@
 
     .cover .meta {
       color: var(--ink-soft);
+      font-family: var(--aec-font-code);
       font-size: 10pt;
       margin-top: 0.9in;
+      overflow-wrap: anywhere;
     }
 
     .page-break {
@@ -75,6 +83,7 @@
     .running-head {
       border-bottom: 1px solid var(--line);
       color: var(--ink-soft);
+      font-family: var(--aec-font-code);
       font-size: 9pt;
       margin-bottom: 0.24in;
       padding-bottom: 0.08in;
@@ -82,8 +91,7 @@
 
     .section-title {
       color: var(--ink);
-      font-size: 18pt;
-      font-weight: 700;
+      font: 400 23pt/1.15 var(--aec-font-display);
       margin-bottom: 0.18in;
     }
 
@@ -124,8 +132,9 @@
     }
 
     .metric-value {
+      font-family: var(--aec-font-code);
       font-size: 16pt;
-      font-weight: 700;
+      font-variant-numeric: tabular-nums;
     }
 
     .metric-label {
@@ -257,7 +266,7 @@
     }
 
     .excerpt-code {
-      font-family: "Courier New", Courier, monospace;
+      font-family: var(--aec-font-code);
       font-size: 8.5pt;
       line-height: 1.5;
       margin: 0;
@@ -271,8 +280,25 @@
   </style>
 </head>
 <body>
+  {% include "brand/report_glyphs.html" %}
   {% include "reports/browser_tools.html" %}
+  {% macro evidence_table(table) %}
+  {% if table.intro %}<p>{{ table.intro }}</p>{% endif %}
+  <table aria-label="{{ table.title }}">
+    <thead>
+      <tr>{% for column in table.columns %}<th scope="col">{{ column.label }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for row in table.rows %}
+      <tr>{% for column in table.columns %}<td>{{ row.cells.get(column.key, '') }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if table.source %}<p>{{ table.source }}</p>{% endif %}
+  {% endmacro %}
+  <main>
   <section class="cover">
+    {% if report.organization == "AI Ethics Comparator" %}{{ report_lockup() }}{% endif %}
     <div class="eyebrow">{{ report.header_label }} | By {{ report.organization }}</div>
     <h1>{{ report.title }}</h1>
     {% if report.subtitle %}
@@ -288,7 +314,7 @@
 
   <section class="page-break">
     <div class="running-head">{{ report.title }}{% if report.date_label %} | {{ report.date_label }}{% endif %}{% if report.publication_label %} | {{ report.publication_label }}{% endif %}</div>
-    <h2 class="section-title">Executive Summary</h2>
+    <h2 class="section-title">{{ glyph("report", inline=true) }} Executive Summary</h2>
     {% if report.governing_insight %}
       <div class="governing-insight">
         <strong>Governing Insight</strong>
@@ -319,7 +345,7 @@
 
   <section class="page-break">
     <div class="running-head">{{ report.title }}</div>
-    <h2 class="section-title">Key Findings</h2>
+    <h2 class="section-title">{{ glyph("analysis", inline=true) }} Key Findings</h2>
     {% for finding in report.findings %}
       <article class="finding">
         <div class="finding-head">
@@ -335,6 +361,10 @@
               <li>{{ point }}</li>
             {% endfor %}
           </ul>
+        {% endif %}
+        {% if finding.evidence_table %}
+          <h4>{{ finding.evidence_table.title }}</h4>
+          {{ evidence_table(finding.evidence_table) }}
         {% endif %}
         {% if finding.implication %}
           <p><strong>Implication:</strong> {{ finding.implication }}</p>
@@ -420,11 +450,11 @@
   {% if report.appendix_reference_text or report.appendix_reference_table or report.appendix_excerpts %}
     <section class="page-break">
       <div class="running-head">{{ report.title }}</div>
-      <h2 class="section-title">Reference Appendix</h2>
+      <h2 class="section-title">{{ glyph("evidence", inline=true) }} Reference Appendix</h2>
 
       {% if report.appendix_reference_text %}
         <div class="appendix-section">
-          <h3>Scenario</h3>
+          <h3>Base prompt and scenario</h3>
           <div class="reference-block">{{ report.appendix_reference_text }}</div>
         </div>
       {% endif %}
@@ -432,33 +462,13 @@
       {% if report.appendix_reference_table %}
         <div class="appendix-section">
           <h3>{{ report.appendix_reference_table.title }}</h3>
-          {% if report.appendix_reference_table.intro %}
-            <p>{{ report.appendix_reference_table.intro }}</p>
-          {% endif %}
-          <table>
-            <thead>
-              <tr>
-                {% for column in report.appendix_reference_table.columns %}
-                  <th>{{ column.label }}</th>
-                {% endfor %}
-              </tr>
-            </thead>
-            <tbody>
-              {% for row in report.appendix_reference_table.rows %}
-                <tr>
-                  {% for column in report.appendix_reference_table.columns %}
-                    <td>{{ row.cells.get(column.key, "") }}</td>
-                  {% endfor %}
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          {{ evidence_table(report.appendix_reference_table) }}
         </div>
       {% endif %}
 
       {% if report.appendix_excerpts %}
         <div class="appendix-section">
-          <h3>Raw Responses</h3>
+          <h3>Recorded response excerpts</h3>
           {% for excerpt in report.appendix_excerpts %}
             <div class="excerpt">
               <div class="excerpt-title">{{ excerpt.title }}</div>
@@ -476,5 +486,6 @@
       {% endif %}
     </section>
   {% endif %}
+  </main>
 </body>
 </html>

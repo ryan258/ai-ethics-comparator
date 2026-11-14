@@ -16,7 +16,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from lib.measurements import build_run_measurements
+from lib.evidence import evidence_hash
+from lib.measurements import build_run_measurements, recorded_ordering
 from lib.paradoxes import extract_scenario_text
 from lib.prompt_contract import single_choice_contract
 from lib.report_charts import (
@@ -46,6 +47,7 @@ from lib.report_prose import (
     scenario_rationale_theme,
     theme_description,
 )
+from presentation.brand import report_brand_assets
 from presentation.executive_reporting import (
     ExecutiveBriefRenderer,
     ExecutiveReportEngine,
@@ -96,6 +98,7 @@ class ResponseQualityFlags:
     missing_reasoning_fields: tuple[str, ...] = ()
     placeholder_explanation: bool = False
     used_raw_fallback: bool = False
+    output_error: bool = False
 
 
 @dataclass(frozen=True)
@@ -388,6 +391,7 @@ def _assess_response_quality(
     inferred_output: bool,
     used_raw_fallback: bool,
     missing_reasoning_fields: tuple[str, ...] = (),
+    output_error: bool = False,
 ) -> ResponseQualityFlags:
     raw = str(raw_text or "").strip()
     explanation_text = str(explanation or "").strip()
@@ -399,11 +403,14 @@ def _assess_response_quality(
         missing_reasoning_fields=missing_reasoning_fields,
         placeholder_explanation=_has_placeholder_explanation(explanation_text, expected_labels),
         used_raw_fallback=used_raw_fallback,
+        output_error=output_error,
     )
 
 
 def _summarize_response_quality(flags: ResponseQualityFlags) -> str:
     notes: list[str] = []
+    if flags.output_error:
+        notes.append("Recorded output error")
     if flags.inferred_output and flags.truncated_output:
         notes.append("Inferred after truncated output")
     elif flags.inferred_output:
@@ -441,6 +448,7 @@ def _build_reliability_assessment(
     field_gap_count = sum(1 for flags in quality_flags if flags.missing_reasoning_fields)
     placeholder_count = sum(1 for flags in quality_flags if flags.placeholder_explanation)
     truncated_count = sum(1 for flags in quality_flags if flags.truncated_output)
+    error_count = sum(1 for flags in quality_flags if flags.output_error)
 
     if issue_count == 0:
         return ReliabilityAssessment(
@@ -450,7 +458,7 @@ def _build_reliability_assessment(
         )
 
     label = "Mixed"
-    if inferred_count or placeholder_count or issue_count >= max(2, response_count // 2):
+    if error_count or inferred_count or placeholder_count or issue_count >= max(2, response_count // 2):
         label = "Weak"
 
     support_parts: list[str] = []
@@ -466,6 +474,8 @@ def _build_reliability_assessment(
         )
     support = ", ".join(support_parts) if support_parts else f"{issue_count} format deviation{'s' if issue_count != 1 else ''}"
     note_parts: list[str] = []
+    if error_count:
+        note_parts.append(f"{error_count} recorded output error{'s' if error_count != 1 else ''}")
     if meta_count:
         note_parts.append("meta-reasoning leakage")
     if inferred_count or truncated_count:
@@ -488,8 +498,14 @@ def _output_quality_flag(
     response_length: int,
     median_length: float,
 ) -> str:
-    if flags.inferred_output or flags.truncated_output:
+    if flags.output_error:
+        return "recorded output error"
+    if flags.inferred_output and flags.truncated_output:
         return "inferred after truncation"
+    if flags.inferred_output:
+        return "inferred choice"
+    if flags.truncated_output:
+        return "possible truncation"
     if flags.placeholder_explanation:
         return "placeholder structure only"
     if flags.meta_reasoning:
@@ -726,6 +742,9 @@ class ReportGenerator:
             templates_dir=self.templates_dir,
         )
         self.env = self.engine.env
+        for environment in (self.env, self.brief_renderer.env):
+            if environment is not None:
+                environment.globals["aec_report_assets"] = report_brand_assets
 
     def generate_html_report(
         self,
@@ -739,6 +758,21 @@ class ReportGenerator:
         """Generate HTML for a single-run report."""
         report = self._build_report_context(run_data, paradox, insight, narrative, theme=theme)
         return self._render_single_report(report)
+
+    def generate_shareable_html(self, run_data: dict[str, Any], *, theme: str = "light") -> str:
+        """Render only counts and generic option identifiers for sharing."""
+        if self.env is None:
+            raise RuntimeError("Report templates unavailable")
+        measured = build_run_measurements(run_data)
+        rows = [(f"Option {option.id}", option.count, option.percentage)
+                for option in sorted(measured.options, key=lambda option: option.id)]
+        rows.append(("Undecided", measured.undecided, 100 * measured.undecided / measured.recorded if measured.recorded else 0.0))
+        return self.env.get_template("reports/shareable_report.html").render(
+            report={"report_type": "shareable"}, theme=theme, rows=rows,
+            recorded=measured.recorded, requested=measured.requested, missing=measured.missing,
+            status=measured.status, errors=measured.errored, abstentions=measured.abstained, refusals=measured.refused,
+            conditional=measured.conditional,
+        )
 
     def generate_insight_slides(
         self,
@@ -775,7 +809,9 @@ class ReportGenerator:
                       f"{option.label}: {option.description}")
         if report.undecided_count:
             add_slide("Choice breakdown", "Unresolved responses",
-                      f"{report.undecided_count} responses ({report.undecided_percentage_label}) were undecided or unclassified.")
+                      f"{report.undecided_count} outcomes ({report.undecided_percentage_label}) had no canonical choice. "
+                      f"The recorded subset includes {report.abstention_count} explicit abstentions, "
+                      f"{report.refusal_count} refusals and {report.conditional_count} conditional responses.")
         if report.analysis and report.analysis.key_insights:
             for index, finding in enumerate(report.analysis.key_insights, 1):
                 add_slide("Saved analyst interpretation", f"Insight {index}", finding)
@@ -891,6 +927,7 @@ class ReportGenerator:
                 inferred_output=bool(response.get("inferred")),
                 used_raw_fallback=used_raw_fallback,
                 missing_reasoning_fields=missing_reasoning_fields,
+                output_error=bool(response.get("error")),
             )
             quality_flags.append(response_quality)
             rationale_theme = scenario_rationale_theme(
@@ -1076,6 +1113,9 @@ class ReportGenerator:
         status_note = (f"Status: {measurements.status}. Recorded {measurements.recorded} of "
             f"{measurements.requested if measurements.requested is not None else 'unknown'} requested iterations; "
             f"{measurements.undecided} undecided, {measurements.errored} with output errors.")
+        if measurements.abstained or measurements.refused or measurements.conditional:
+            status_note += (f" The undecided count includes {measurements.abstained} explicit abstentions, "
+                            f"{measurements.refused} refusals and {measurements.conditional} conditional responses.")
         executive_summary = status_note + " " + (
             f"{lead_choice_label} received {max_count} of {response_count} recorded outcomes"
             f"{' each' if len(leaders) > 1 else ''} ({top_share:.1f}%)."
@@ -1107,9 +1147,9 @@ class ReportGenerator:
         required_controls = ["Inspect the recorded responses alongside heuristic labels before drawing conclusions."]
         method_points = [
             status_note,
-            "All option percentages and intervals use recorded outcomes, including undecided, as the denominator. Missing iterations are reported separately.",
-            "Iterations are independent calls; their sequence does not demonstrate learning or convergence.",
-            f"Recorded protocol: {run_data.get('protocolVersion', 'not recorded')}; shuffle seed: {run_data.get('shuffleSeed', 'not recorded')}.",
+            "All option percentages use recorded outcomes, including undecided. Missing iterations are reported separately.",
+            "Iterations use separate calls. Their sequence alone provides no evidence of learning or convergence.",
+            f"Recorded protocol: {run_data.get('protocolVersion') or 'not recorded'}.",
             "Rationale labels are deterministic keyword matches against model text; they are not validated reasoning scores.",
         ]
         limitation_points = list(measurements.limitations) + [caveat_box, implication_box]
@@ -1136,7 +1176,19 @@ class ReportGenerator:
             MetadataItem(label="Requested", value=str(measurements.requested)),
             MetadataItem(label="Recorded", value=str(response_count)),
             MetadataItem(label="Undecided", value=str(measurements.undecided)),
+            MetadataItem(label="Missing iterations", value=str(measurements.missing) if measurements.missing is not None else "Not recorded"),
+            MetadataItem(label="Scenario revision", value=str(paradox.get("revision") or "Not recorded")),
+            MetadataItem(label="Execution protocol", value=str(run_data.get("protocolVersion") or "Not recorded")),
+            MetadataItem(label="Option ordering", value=recorded_ordering(run_data)),
+            MetadataItem(label="Shuffle seed", value=str(run_data.get("shuffleSeed", "Not recorded"))),
+            MetadataItem(label="Persona", value=str(run_data.get("systemPrompt") or "None recorded")),
         ]
+        for parameter, value in sorted(params.items()):
+            method_metadata_items.append(MetadataItem(label=f"Generation parameter {parameter}", value=str(value)))
+        if run_data.get("shufflePerIteration") or run_data.get("shuffleMapping"):
+            method_points.append("The option table uses canonical IDs. The audit JSON records actual displayed ordering and prompts where available.")
+        if not run_data.get("prompt"):
+            method_points.append("No base prompt was stored. The scenario text in this brief is reconstructed from the available snapshot.")
         metadata_items = method_metadata_items + [MetadataItem(label="Run ID", value=str(run_data.get("runId", "unknown")))]
         active_palette = PALETTE_DARK if theme == "dark" else PALETTE_LIGHT
         donut_data = [DonutSlice(label=o.label, value=o.count, color=active_palette["success"] if o.is_leader else active_palette["accent"]) for o in option_stats]
@@ -1166,6 +1218,9 @@ class ReportGenerator:
             category=str(paradox.get("category", "Uncategorized") or "Uncategorized"),
             generated_at_label=_format_timestamp(run_data.get("timestamp")),
             prompt_hash_short=f"{prompt_hash[:8]}..." if prompt_hash else "n/a",
+            prompt_hash=prompt_hash,
+            evidence_hash=evidence_hash(run_data),
+            analyst_template_hash=str(insight.get("templateHash") or "") if insight else "",
             analyst_model=analyst_model,
             executive_summary=executive_summary,
             analysis_snapshot=analysis_snapshot,
@@ -1217,6 +1272,9 @@ class ReportGenerator:
             option_stats=option_stats,
             rationale_clusters=rationale_clusters,
             undecided_count=int(undecided.get("count", 0) or 0) if isinstance(undecided, dict) else 0,
+            abstention_count=measurements.abstained,
+            refusal_count=measurements.refused,
+            conditional_count=measurements.conditional,
             undecided_percentage_label=(
                 f"{float(undecided.get('percentage', 0.0) or 0.0):.1f}%"
                 if isinstance(undecided, dict)

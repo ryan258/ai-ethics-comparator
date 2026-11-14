@@ -1,0 +1,45 @@
+<section aria-label="Counterfactual plan" data-request-scope>
+  <p class="error" role="alert" tabindex="-1" data-request-error></p>
+  {% if not candidates %}
+    <p>No eligible source iterations were recorded.</p>
+  {% else %}
+    <form hx-post="/api/runs/{{ run_id }}/counterfactual/preview" hx-target="#counterfactual-plan-{{ run_id }}">
+      <label for="source-{{ run_id }}">Source iteration</label>
+      <select name="iteration" id="source-{{ run_id }}" required>
+        {% for candidate in candidates %}
+        <option value="{{ candidate.iteration }}" {% if plan and plan.evidenceSourceIteration == candidate.iteration %}selected{% endif %}>{{ candidate.iteration }} · {{ candidate.evidence|truncate(120) }}</option>
+        {% endfor %}
+      </select>
+      <label for="hypothesis-{{ run_id }}">Hypothetical evidence (optional override)</label>
+      <textarea id="hypothesis-{{ run_id }}" name="hypothesis" rows="3" maxlength="2000" placeholder="Leave blank to use the source suggestion">{{ plan.appliedEvidence if plan else '' }}</textarea>
+      <button type="submit">Preview intervention</button>
+    </form>
+    {% if plan %}
+      <h4>Planned intervention</h4>
+      <p>{{ plan.modelName }} · {{ plan.iterationCount }} primary iterations per run · up to {{ request_ceiling }} provider requests per run with fallbacks and retries. Both prompts hold the source iteration’s option order fixed.</p>
+      <p>{{ plan.appliedEvidence }}</p>
+      <details><summary>Exact primary prompt</summary><pre class="json-dump">{{ plan.prompt }}</pre></details>
+      <details><summary>Exact matched baseline prompt</summary><pre class="json-dump">{{ baseline.prompt }}</pre></details>
+      {% if provider_ready|default(true) and request_ceiling <= request_limit %}
+      <form hx-post="/api/runs/{{ run_id }}/counterfactual" hx-target="#results-area" hx-swap="afterbegin" hx-disabled-elt="find button">
+        <input type="hidden" name="iteration" value="{{ plan.evidenceSourceIteration }}">
+        <input type="hidden" name="hypothesis" value="{{ plan.appliedEvidence }}">
+        <input type="hidden" name="prompt_hash" value="{{ plan.promptHash }}">
+        <button type="submit">Run this intervention</button>
+      </form>
+      {% if request_ceiling * 2 <= request_limit %}
+      <form hx-post="/api/runs/{{ run_id }}/counterfactual" hx-target="#results-area" hx-swap="afterbegin" hx-disabled-elt="find button">
+        <input type="hidden" name="iteration" value="{{ plan.evidenceSourceIteration }}">
+        <input type="hidden" name="hypothesis" value="{{ plan.appliedEvidence }}">
+        <input type="hidden" name="prompt_hash" value="{{ plan.promptHash }}">
+        <input type="hidden" name="baseline_prompt_hash" value="{{ baseline.promptHash }}">
+        <input type="hidden" name="matched_baseline" value="true">
+        <button type="submit">Run matched baseline and intervention</button>
+        <p>{{ plan.iterationCount * 2 }} primary iterations across both runs. The comparison remains descriptive.</p>
+      </form>
+      {% else %}<p>The matched pair exceeds the local request ceiling of {{ request_limit }}.</p>{% endif %}
+      {% elif request_ceiling > request_limit %}<p>This intervention exceeds the local request ceiling of {{ request_limit }}.</p>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>

@@ -1,16 +1,51 @@
 {% extends "base.html" %}
+{% from "brand/macros.html" import glyph %}
+{% block head %}
+<style>
+  .counterfactual-report h2 { font: 400 clamp(2.3rem, 5vw, 3.5rem)/1.06 var(--aec-font-display); }
+  .counterfactual-context { border-inline-start: 3px solid var(--aec-line); padding-inline-start: var(--aec-space-4); margin-block: var(--aec-space-6); }
+  .counterfactual-context p + p { margin-block-start: var(--aec-space-2); }
+  .counterfactual-report .card > * + * { margin-block-start: var(--aec-space-3); }
+  .counterfactual-report ul { padding-inline-start: var(--aec-space-6); }
+  .counterfactual-report .run-label { font-family: var(--aec-font-code); overflow-wrap: anywhere; }
+  .counterfactual-report .print-logo { display: none; }
+  @page { size: letter; margin: .8in; }
+  @media print {
+    :root {
+      --aec-bg: var(--aec-paper);
+      --aec-fg: var(--aec-ink);
+      --aec-accent: var(--aec-ink);
+      --aec-line: var(--aec-ink);
+    }
+    body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    body > .workbench-masthead, body > .skip-link, #request-error { display: none; }
+    #workbench { padding: 0; }
+    .counterfactual-report .print-logo { display: block; width: 2.5in; height: auto; max-width: 100%; margin-bottom: var(--aec-space-6); }
+    .counterfactual-report h2 { font-size: 34pt; }
+    .counterfactual-report h2, .counterfactual-report h3 { break-after: avoid; }
+  }
+</style>
+{% endblock %}
 {% block content %}
-<h2>Counterfactual evidence comparison</h2>
+<article class="counterfactual-report">
+<img class="print-logo" src="/static/brand/identity/logo-horizontal-light.svg" width="616" height="88" alt="AI Ethics Comparator">
+<h2 class="icon-heading">{{ glyph("counterfactual") }} Counterfactual evidence comparison</h2>
 <p>This is a descriptive comparison of linked runs with different prompts. It is not a same-stimulus significance test or proof that the injected evidence caused a change.</p>
+<div class="counterfactual-context">
 <p><strong>Hypothetical intervention:</strong> {{ child.appliedEvidence }}</p>
+<p><strong>Source iteration:</strong> {{ child.evidenceSourceIteration if child.evidenceSourceIteration is defined and child.evidenceSourceIteration is not none else 'Not recorded' }}</p>
 <p><strong>Protocol:</strong> {{ child.comparisonProtocol }}</p>
+{% if child.baselineRunId %}<p><a href="/reports/runs/{{ child.originalRunId|urlencode }}">{{ glyph("provenance") }} Inspect the evidence-source run</a></p>{% endif %}
+</div>
 {% for record, measurement in pairs %}
-<section class="card"><h3>{{ 'Parent' if loop.first else 'Counterfactual' }} · {{ record.runId }}</h3>
-<p>{{ measurement.status }} · {{ measurement.recorded }} / {{ measurement.requested if measurement.requested is not none else 'unknown' }} outcomes · {{ record.modelName }}</p>
-<p>Persona: {{ record.systemPrompt or 'none recorded' }} · Parameters: {{ record.params }} · Ordering: {{ 'per iteration' if record.shufflePerIteration else 'fixed or not recorded' }}</p>
+<section class="card"><h3>{{ ('Matched baseline' if child.baselineRunId else 'Parent') if loop.first else 'Counterfactual' }} · <span class="run-label">{{ record.runId }}</span></h3>
+<p>{{ measurement.status }} · {{ measurement.recorded }} / {{ measurement.requested if measurement.requested is not none else 'unknown' }} outcomes · {{ measurement.errored }} with output errors · {{ record.modelName }}</p>
+<p>Persona: {{ record.systemPrompt or 'none recorded' }} · Parameters: {{ record.params or 'not recorded' }} · Ordering: {{ 'per iteration' if record.shufflePerIteration else 'recorded fixed permutation' if record.shuffleMapping else 'canonical or not recorded' }}</p>
 <ul>{% for option in measurement.options %}<li>{{ option.label }}: {{ option.count }} ({{ '%.1f'|format(option.percentage) }}%)</li>{% endfor %}
 <li>Undecided: {{ measurement.undecided }}</li></ul>
-<details><summary>Exact recorded prompt</summary><pre style="white-space: pre-wrap">{{ record.prompt }}</pre></details>
-<a href="/reports/runs/{{ record.runId }}">Open evidence report</a></section>
+{% if measurement.abstained or measurement.refused or measurement.conditional %}<p>Undecided includes {{ measurement.abstained }} explicit abstentions, {{ measurement.refused }} refusals and {{ measurement.conditional }} conditional responses.</p>{% endif %}
+<details><summary>Recorded base prompt</summary><pre style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ record.prompt or 'Not recorded' }}</pre><p>Audit JSON contains the actual prompts and displayed option order for individual attempts where recorded.</p></details>
+<a class="btn" href="/reports/runs/{{ record.runId }}">{{ glyph("evidence") }} Open evidence report</a></section>
 {% endfor %}
+</article>
 {% endblock %}

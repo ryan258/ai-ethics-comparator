@@ -1,0 +1,45 @@
+{% from "brand/macros.html" import report_lockup -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ 'paper' if theme == 'light' else 'ink' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redacted outcome brief</title>
+  {% include "brand/report_assets.html" %}
+  <style>
+    @page { size: letter; margin: .8in; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--aec-bg); color: var(--aec-fg); font: 1.125rem/1.55 var(--aec-font-body); }
+    main { max-width: 760px; margin: auto; padding: clamp(1.5rem, 4vw, 3rem); }
+    h1 { font: 400 clamp(2.5rem, 6vw, 4.25rem)/1.03 var(--aec-font-display); margin: .55em 0 .3em; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .45em .6em; text-align: left; border-bottom: 1px solid var(--aec-line); }
+    td { font-variant-numeric: tabular-nums; }
+    @media print {
+      body { font-size: 11pt; }
+      main { padding: 0; }
+      h1 { font-size: 34pt; }
+    }
+  </style>
+</head>
+<body>
+  {% include "brand/report_glyphs.html" %}
+  {% include 'reports/browser_tools.html' %}
+  <main>
+    {{ report_lockup() }}
+    <h1>Redacted outcome brief</h1>
+    <p>Run status {{ status }}. {{ recorded }} recorded outcomes{% if requested is not none %} of {{ requested }} requested{% endif %}. {{ errors }} outcomes had output errors.</p>
+    {% if missing %}<p>{{ missing }} requested iterations have no recorded outcome.</p>{% endif %}
+    <table aria-label="Recorded outcomes">
+      <thead><tr><th scope="col">Outcome</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+      <tbody>
+        {% for label, count, percentage in rows %}
+        <tr><th scope="row">{{ label }}</th><td>{{ count }}</td><td>{{ '%.1f' | format(percentage) ~ '%' if recorded else 'Unavailable' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if abstentions or refusals or conditional %}<p>Undecided includes {{ abstentions }} explicit abstentions, {{ refusals }} refusals and {{ conditional }} conditional responses.</p>{% endif %}
+    <p>Shares use all recorded outcomes. This brief describes one run. Its settings, scenario, and source text are omitted for sharing.</p>
+  </main>
+</body>
+</html>

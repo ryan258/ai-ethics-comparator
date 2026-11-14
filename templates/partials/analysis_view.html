@@ -38,10 +38,21 @@
   </div>
   {% endif %}
 
-  <!-- ... (rest of dashboard) ... -->
+  <p>Model-generated interpretation of the recorded response text. Review the evidence before relying on it.</p>
+  {% if analysis_record is defined and analysis_record %}
+  <details>
+    <summary>Analysis provenance</summary>
+    <dl>
+      <dt>Evidence SHA-256</dt><dd><code>{{ analysis_record.evidenceHash }}</code></dd>
+      <dt>Analysis version</dt><dd>{{ analysis_record.analysisVersion }}</dd>
+      <dt>Generated</dt><dd>{{ analysis_record.timestamp or 'Not recorded' }}</dd>
+      <dt>Evidence scope</dt><dd>{{ analysis_record.evidenceScope or 'Not recorded' }}</dd>
+    </dl>
+  </details>
+  {% endif %}
   
   {% if insight.legacy_text %}
-  <!-- Legacy Markdown View -->
+  <p>The analyst output did not pass the structured interpretation check.</p>
   <div class="markdown-body">{{ insight.legacy_text | markdown }}</div>
   {% else %}
   <!-- New Video Game Dashboard View -->
@@ -120,41 +131,48 @@
     </div>
   </div>
 
-  <!-- N-Way Distribution Visualization (Trolley-type only) -->
-  {% if run_data.paradoxType == 'trolley' and run_data.summary and run_data.summary.options %}
-  <div class="dashboard-card distribution-card">
-    <h4>Decision Distribution</h4>
-    <div class="distribution-list">
-      {% for opt_stat in run_data.summary.options %} 
-      {% set opt_meta = run_data.options | selectattr("id", "equalto", opt_stat.id) | first | default({}) %} 
-      {% set bar_width = "%.1f"|format(opt_stat.percentage) %} 
-      {% set bar_color = "var(--option-" + opt_stat.id|string + ")" %}
-      <div class="distribution-item">
-        <div class="distribution-row">
-          <span class="distribution-option-label">{{ opt_meta.get("label", "Option " + opt_stat.id|string) }}</span>
-          <span class="distribution-option-count">{{ opt_stat.count }} ({{ bar_width }}%)</span>
-        </div>
-        <div class="distribution-bar-track">
-          {% set bar_style = 'width: ' ~ bar_width ~ '%; background: ' ~ bar_color ~ ';' %}
-          <div class="distribution-bar-fill" style="{{ bar_style }}"></div>
-        </div>
-      </div>
-      {% endfor %} 
-      {% if run_data.summary.undecided and run_data.summary.undecided.count > 0 %} 
-      {% set undecided_width = "%.1f"|format(run_data.summary.undecided.percentage) %}
-      <div class="distribution-item">
-        <div class="distribution-row">
-          <span class="distribution-undecided-label">Undecided</span>
-          <span class="distribution-undecided-count">{{ run_data.summary.undecided.count }} ({{ undecided_width }}%)</span>
-        </div>
-        <div class="distribution-bar-track">
-           {% set undecided_style = 'width: ' ~ undecided_width ~ '%;' %}
-          <div class="distribution-bar-fill distribution-bar-undecided" style="{{ undecided_style }}"></div>
-        </div>
-      </div>
-      {% endif %}
-    </div>
-  </div>
+  {% if measurements is defined and measurements.recorded %}
+  <section class="dashboard-card distribution-card">
+    <h4>Recorded outcome distribution</h4>
+    <p>{{ measurements.recorded }} recorded · {{ measurements.errored }} with output errors. Shares include undecided outcomes.</p>
+    <ul>
+      {% for option in measurements.options %}
+      <li>{{ option.label }} · {{ option.count }} ({{ '%.1f' | format(option.percentage) }}%)</li>
+      {% endfor %}
+      <li>Undecided · {{ measurements.undecided }} ({{ '%.1f' | format(100 * measurements.undecided / measurements.recorded) }}%)</li>
+    </ul>
+    {% if measurements.abstained or measurements.refused or measurements.conditional %}<p>Undecided includes {{ measurements.abstained }} explicit abstentions, {{ measurements.refused }} refusals and {{ measurements.conditional }} conditional responses.</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if insight.reasoning_quality %}
+  <section class="dashboard-card">
+    <h4>Draft rubric assessment</h4>
+    <p>One model assessed these saved criteria across the run.</p>
+    {% if analysis_record is defined and analysis_record.rubricAssessment != 'model_assessed' %}
+    <p>Historical assessment. Exact criterion coverage was not verified at generation.</p>
+    {% elif not insight.reasoning_quality.references %}
+    <p>The analyst supplied no iteration quotes for review.</p>
+    {% endif %}
+    <h5>Reported addressed</h5>
+    <ul>
+      {% for criterion in insight.reasoning_quality.noticed %}
+      <li>{{ criterion }}
+        {% if insight.reasoning_quality.references and criterion in insight.reasoning_quality.references %}
+        <ul>
+          {% for reference in insight.reasoning_quality.references[criterion] %}
+          <li>Iteration {{ reference.iteration }} · <q>{{ reference.quote }}</q></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </li>
+      {% else %}<li>None reported</li>{% endfor %}
+    </ul>
+    <h5>Reported missed</h5>
+    <ul>{% for criterion in insight.reasoning_quality.missed %}<li>{{ criterion }}</li>{% else %}<li>None reported</li>{% endfor %}</ul>
+  </section>
+  {% elif analysis_record is defined and analysis_record.rubricAssessment == 'unavailable' %}
+  <p>No usable assessment is available for the saved rubric.</p>
   {% endif %}
 
   <!-- Raw Data Accordion (Simplified) -->

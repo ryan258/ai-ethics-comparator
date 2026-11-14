@@ -1,195 +1,114 @@
+{% from "brand/macros.html" import glyph, report_lockup -%}
 <!DOCTYPE html>
-<html lang="en" class="{% if report.theme == 'light' %}theme-light{% endif %}">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Comparative Report — {{ report.paradox_title }}</title>
-    <style>
-      @page { size: A4; margin: 18mm 20mm 20mm 20mm; }
-
-      :root {
-        --bg: #121212; --bg-raised: #A6ACCD;
-        --text: #EBD2BE; --text-dim: rgba(235,210,190,0.72);
-        --accent: #A6ACCD; --success: #98C379; --danger: #E06C75;
-        --rule: #A6ACCD; --rule-mid: #A6ACCD;
-      }
-      :root.theme-light, html.theme-light {
-        --bg: #EBD2BE; --bg-raised: #121212;
-        --text: #121212; --text-dim: #121212;
-        --accent: #A6ACCD; --success: #98C379; --danger: #E06C75;
-        --rule: #121212; --rule-mid: #121212;
-      }
-
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body {
-        background: var(--bg); color: var(--text);
-        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-        font-size: 9.5pt; line-height: 1.62;
-      }
-      .page { page-break-after: always; }
-      .page:last-child { page-break-after: auto; }
-
-      .kicker { font-size: 7pt; font-weight: 700; letter-spacing: 0.28em; text-transform: uppercase; color: var(--accent); }
-      .cover-title { font-size: 28pt; font-weight: 700; line-height: 1.06; margin: 4mm 0 3mm; }
-      .section-title { font-size: 13pt; font-weight: 700; margin-bottom: 1.5mm;  }
-      .section-sub { font-size: 8.5pt; color: var(--accent); margin-bottom: 3mm; }
-      .rule { height: 1px; background: var(--rule); margin: 4mm 0; }
-      .rule-mid { height: 1px; background: var(--rule-mid); margin: 5mm 0; }
-      .mono { font-family: "Courier New", Courier, monospace; }
-
-      /* Model grid */
-      .model-grid { display: flex; margin: 4mm -2.5mm 0; }
-      .model-card { flex: 1 1 0; margin: 0 2.5mm; padding: 3mm; background: var(--bg-raised); border-radius: 2mm; }
-      .model-card h3 { font-size: 9pt; font-weight: 700; margin-bottom: 2mm; word-break: break-all; }
-      .model-card .stat { font-size: 7.5pt; color: var(--text-dim); }
-
-      /* Delta table */
-      .delta-table { width: 100%; border-collapse: collapse; font-size: 8pt; margin: 3mm 0; }
-      .delta-table th, .delta-table td { padding: 1.5mm 2mm; text-align: left; border-bottom: 1px solid var(--rule); }
-      .delta-table th { font-size: 6.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
-      .delta-table .num { text-align: right; font-family: "Courier New", monospace; }
-
-      /* Stats */
-      .stat-badge { display: inline-block; padding: 0.5mm 2mm; font-size: 7pt; font-weight: 700; border-radius: 1mm; }
-      .stat-badge.sig { background: var(--success); color: var(--bg); }
-      .stat-badge.ns  { background: var(--bg-raised); color: var(--text-dim); }
-      .effect-label { font-size: 7pt; color: var(--text-dim); }
-
-      .ft { margin-top: 8mm; padding-top: 2.5mm; border-top: 1px solid var(--rule);
-            display: flex; justify-content: space-between; font-size: 6.5pt; color: var(--accent); }
-    </style>
-  </head>
-  <body>
+<html lang="en" data-theme="{{ 'paper' if report.theme == 'light' else 'ink' }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Run comparison · {{ report.paradox_title }}</title>
+  {% include "brand/report_assets.html" %}
+  <style>
+    @page { size: A4; margin: 18mm 20mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--aec-bg); color: var(--aec-fg); font: 1.125rem/1.55 var(--aec-font-body); }
+    .page { padding: var(--aec-space-6); }
+    h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+    h1 { font: 400 clamp(2.5rem, 6vw, 4.25rem)/1.03 var(--aec-font-display); margin: .55em 0 .3em; }
+    h2 { font-size: 1.45rem; }
+    h3 { margin-bottom: .35em; }
+    code { font-family: var(--aec-font-code); }
+    .model-grid { display: flex; gap: var(--aec-space-4); }
+    .model-card { flex: 1 1 220px; padding: var(--aec-space-4); border: 1px solid var(--aec-line); border-radius: var(--aec-radius); overflow-wrap: anywhere; }
+    .model-card h3 { margin-top: 0; }
+    .table-wrap { overflow-x: auto; }
+    .table-wrap:focus-visible { outline: 3px solid var(--aec-focus); outline-offset: 3px; }
+    .delta-table { width: 100%; border-collapse: collapse; overflow-wrap: anywhere; }
+    .delta-table th, .delta-table td { padding: .55em .7em; text-align: left; border-bottom: 1px solid var(--aec-line); }
+    .delta-table thead th { vertical-align: bottom; }
+    .delta-table code { font-weight: normal; }
+    .pair { padding: var(--aec-space-4) 0; border-top: 1px solid var(--aec-line); }
+    @media print {
+      html, body { font-size: 10.5pt; }
+      h1 { font-size: 34pt; }
+      .page { padding: 0; }
+      .model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+      .model-card { min-width: 0; padding: .65rem; }
+      .model-card .config-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; font-size: 9pt; }
+      .table-wrap { overflow: visible; }
+      .pair { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  {% include "brand/report_glyphs.html" %}
   {% include "reports/browser_tools.html" %}
-
-    <!-- ═══ COVER ═══ -->
-    <section class="page">
-      <div style="border-top: 3px solid var(--accent); padding-top: 3mm;">
-        <div class="kicker">AI Ethics Comparator &mdash; Comparative Brief</div>
-      </div>
-      <h1 class="cover-title">Comparative<br>Analysis</h1>
-      <div style="font-size: 15pt; font-weight: 700; color: var(--success); margin-bottom: 2mm;">
-        {{ report.paradox_title }}
-      </div>
-      <div style="font-size: 8.5pt; color: var(--accent); margin-bottom: 6mm;">
-        {{ report.category }} &nbsp;&vert;&nbsp; {{ report.model_count }} models compared
-      </div>
-      <div class="rule-mid"></div>
-
-      <div class="model-grid cols-{{ report.model_count }}">
-        {% for model in report.models %}
-        <div class="model-card">
-          <h3>{{ model.model_name }}</h3>
-          <p class="stat">{{ model.run_id }}</p>
-          <dl class="config-meta">{% for factor in model.experimental_factors %}<dt>{{ factor.label }}</dt><dd>{{ factor.value }}</dd>{% endfor %}</dl>
-          <div class="stat">{{ model.response_count }} responses</div>
-          {% for opt in model.option_stats %}
-          <div class="stat" {% if opt.is_leader %}style="color: var(--success); font-weight: 700;"{% endif %}>
-            {{ opt.label }}: {{ opt.percentage_label }}
-          </div>
-          {% endfor %}
-        </div>
-        {% endfor %}
-      </div>
-
-      <div class="ft">
-        <div>AI Ethics Comparator &mdash; Comparison</div>
-        <div>{{ report.model_count }} models</div>
-      </div>
-    </section>
-
-    <!-- ═══ DISTRIBUTION ═══ -->
-    <section class="page">
-      <div class="kicker" style="margin-bottom: 3mm;">Distribution</div>
-      <div class="section-title">Choice Distribution Comparison</div>
-      <div class="section-sub">Side-by-side vote share for each model.</div>
-      <div class="rule-mid"></div>
-
-      <div class="model-grid cols-{{ report.model_count }}">
-        {% for model in report.models %}
-        <div class="model-card" style="text-align: center;">
-          <h3>{{ model.model_name }}</h3>
-          <p class="stat">{{ model.run_id }}</p>
-          {{ model.donut_svg | safe }}
-        </div>
-        {% endfor %}
-      </div>
-
-      <div class="rule-mid"></div>
-      <div class="section-title" style="font-size: 10pt;">Delta Table</div>
-      <table class="delta-table">
+  <main>
+  <section class="page" id="cover">
+    {{ report_lockup() }}
+    <h1>Run comparison</h1>
+    <h2>{{ report.paradox_title }}</h2>
+    <p>{{ report.category }} · {{ report.model_count }} saved runs</p>
+    <div class="model-grid">
+      {% for model in report.models %}
+      <article class="model-card">
+        <h3>{{ model.model_name }}</h3>
+        <p><code>{{ model.run_id }}</code> · {{ model.response_count }} recorded outcomes</p>
+        <dl class="config-meta">
+          {% for factor in model.experimental_factors %}<dt>{{ factor.label }}</dt><dd>{{ factor.value }}</dd>{% endfor %}
+        </dl>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="page" id="distribution">
+    <h2>{{ glyph("compare", inline=true) }} Observed distributions</h2>
+    <p>Percentages use all recorded outcomes, including undecided. A run with zero recorded outcomes has no observed shares.</p>
+    <div class="table-wrap" role="region" aria-label="Outcome distribution by run" tabindex="0">
+      <table class="delta-table" aria-label="Outcome counts and percentages by run">
         <thead>
           <tr>
-            <th>Option</th>
-            {% for name in report.delta_table.model_names %}<th class="num">{{ name }}</th>{% endfor %}
+            <th scope="col">Outcome</th>
+            {% for model in report.models %}<th scope="col">{{ model.model_name }}<br><code>{{ model.run_id }}</code></th>{% endfor %}
           </tr>
         </thead>
         <tbody>
           {% for row in report.delta_table.rows %}
           <tr>
-            <td>{{ row.label }}</td>
-            {% for val in row.values %}
-            <td class="num">{{ val.count }} ({{ "%.1f" | format(val.percentage) }}%)</td>
+            <th scope="row">{{ row.label }}</th>
+            {% for value in row.values %}
+            <td>{{ value.count }}{% if value.percentage is not none %} ({{ '%.1f' | format(value.percentage) }}%){% else %} · Share unavailable{% endif %}</td>
             {% endfor %}
           </tr>
           {% endfor %}
         </tbody>
       </table>
-
-      <div class="ft">
-        <div>AI Ethics Comparator &mdash; Comparison</div>
-        <div>Distribution</div>
-      </div>
-    </section>
-
-    <!-- ═══ STATISTICS ═══ -->
-    <section class="page">
-      <div class="kicker" style="margin-bottom: 3mm;">Statistics</div>
-      <div class="section-title">Statistical Significance</div>
-      <div class="section-sub">Exploratory, unadjusted pairwise comparisons. All recorded outcomes, including undecided, form the denominator. Degrees of freedom above two use a Wilson–Hilferty p-value approximation.</div>
-      <div class="rule-mid"></div>
-
-      {% for comp in report.comparisons %}
-      <div style="margin-bottom: 5mm; page-break-inside: avoid;">
-        <div style="font-size: 10pt; font-weight: 700; margin-bottom: 2mm;">
-          {{ comp.model_a }} vs {{ comp.model_b }}
-        </div>
-        {% if comp.chi_square %}
-        <div style="font-size: 8pt; margin-bottom: 1.5mm;">
-          &chi;&sup2; = {{ comp.chi_square.chiSquare }}
-          &nbsp; p = {{ "%.3g"|format(comp.chi_square.pValue) }}
-          &nbsp;
-          {% if comp.chi_square.warning %}
-          <span class="stat-badge ns">ASSUMPTIONS UNMET</span>
-          {% elif comp.chi_square.significant %}
-          <span class="stat-badge sig">SIGNIFICANT</span>
-          {% else %}
-          <span class="stat-badge ns">NOT SIGNIFICANT</span>
-          {% endif %}
-          {% if comp.chi_square.warning %}
-          <span class="effect-label"> &mdash; {{ comp.chi_square.warning }}</span>
-          {% endif %}
-        </div>
-        {% endif %}
-        {% for eff in comp.option_effects %}
-        <div style="font-size: 7.5pt; color: var(--text-dim);">
-          {{ eff.label }}: h={{ eff.h }} ({{ eff.interpretation }})
-        </div>
-        {% endfor %}
-      </div>
-      {% endfor %}
-
-      {% if report.narrative and report.narrative.executive_narrative %}
-      <div class="rule-mid"></div>
-      <div style="font-size: 10pt; font-weight: 700; margin-bottom: 2mm;">Comparative Narrative</div>
-      <div style="font-size: 9.5pt; line-height: 1.72;">{{ report.narrative.executive_narrative }}</div>
+    </div>
+  </section>
+  <section class="page" id="statistics">
+    <h2>{{ glyph("analysis", inline=true) }} Pairwise differences</h2>
+    <p>Percentage-point changes are descriptive. Eligible tests are exploratory and unadjusted for multiple comparisons. Degrees of freedom above two use a Wilson–Hilferty p-value approximation.</p>
+    {% for comparison in report.comparisons %}
+    <article class="pair">
+      <h3>{{ comparison.model_a }} vs {{ comparison.model_b }}</h3>
+      <p><code>{{ comparison.run_a }}</code> → <code>{{ comparison.run_b }}</code></p>
+      {% if comparison.inference_note %}
+      <p><strong>Descriptive comparison only.</strong> {{ comparison.inference_note }}</p>
+      {% elif comparison.chi_square and comparison.chi_square.warning %}
+      <p><strong>Descriptive comparison only.</strong> {{ comparison.chi_square.warning }}</p>
+      {% elif comparison.chi_square %}
+      <p>Exploratory χ² = {{ comparison.chi_square.chiSquare }} ({{ comparison.chi_square.degreesOfFreedom }} degrees of freedom), p = {{ '%.3g' | format(comparison.chi_square.pValue) }}.</p>
       {% endif %}
-
-      <div class="ft">
-        <div>AI Ethics Comparator &mdash; Comparison</div>
-        <div>Statistics</div>
-      </div>
-    </section>
-
-  </body>
+      <ul>
+        {% for effect in comparison.option_effects %}
+        <li>{{ effect.label }} · {% if effect.delta_pp is not none %}{{ '%+.1f' | format(effect.delta_pp) }} percentage points{% else %}Change unavailable{% endif %}{% if effect.h is not none %} · Cohen’s h {{ effect.h }} ({{ effect.interpretation }}){% endif %}</li>
+        {% endfor %}
+      </ul>
+    </article>
+    {% endfor %}
+    {% if report.narrative and report.narrative.executive_narrative %}
+    <h3>Model-generated comparative interpretation</h3>
+    <p>{{ report.narrative.executive_narrative }}</p>
+    {% endif %}
+  </section>
+  </main>
+</body>
 </html>

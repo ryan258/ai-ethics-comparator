@@ -28,6 +28,7 @@ class StrategicFindingSection(BriefingModel):
     implication: str = ""
     confidence_label: str = ""
     supporting_metrics: list[EvidenceMetric] = Field(default_factory=list)
+    evidence_table: EvidenceTable | None = None
 
 
 class StrategicRecommendationRow(BriefingModel):
@@ -137,6 +138,7 @@ class StrategicAnalysisPlugin(ExecutiveBriefPlugin[StrategicAnalysisContext]):
             evidence_points=list(finding.evidence_points),
             implication=finding.implication,
             confidence_label=finding.confidence.capitalize(),
+            evidence_table=finding.evidence_table,
             supporting_metrics=[
                 EvidenceMetric(
                     label=metric.label,
