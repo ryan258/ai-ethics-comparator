@@ -1,27 +1,29 @@
 # Completion state
 
-## October 3, 2026 remediation
+## November 12, 2026 working tree
 
-Implementation is bundled into local logically grouped commits. The assistant has not run tests or GitNexus indexing, at Ryan's request. Ruff lint and diff whitespace checks passed; neither establishes runtime correctness. Tests, focused typing, and the documentation gate remain owner-run. Run `bash scripts/verify_local.sh` and return the output before claiming correctness or readiness.
+The local workbench now has an offline review path, an isolated synthetic demo, saved Laboratory plans with request ceilings and stop controls, and a preview for selected counterfactual interventions. Recovery separates degraded records from valid evidence and uses an explicit legacy copy operation. Reports and exports expose the measurements, limitations, and provenance behind their claims.
 
-Ryan's first remediation verification reported **210 passed, 5 failed**. Focused typing passed for both core modules; the documentation gate passed with 215 collected cases, 197 scenarios, and version 6.1.0. The lint step did not execute because its `uvx` package syntax was invalid.
+Acceptance is pending on the current working tree. Run the owner gate from the checkout and retain its result with the revision being checked.
 
-Follow-up corrections: the lint command now uses `uvx --from ruff==0.15.8 ruff`; the counterfactual fixture records its interrupted status and completed count consistently; the slides fixture includes a full schema-valid saved analysis. Production evidence validation remains strict. These corrections await Ryan's rerun.
+Ryan's November 12 demo log showed successful startup on loopback port 8001. The accompanying screenshot showed both synthetic records on the initial page and prompted improvements to checkbox alignment, report access, and the offline history layout. The demo screenshot predates those layout edits. GitNexus completed indexing and reported truncation during analysis.
 
-The changes cover the review's execution, evidence, reporting, recovery, accessibility, content-contract, and documentation findings. Real historical results have not been rewritten or re-analyzed. No live provider requests, paid analysis, staging, commits, pushes, deployment, or publication were performed.
+```bash
+bash scripts/verify_local.sh
+```
 
-The read-only `scripts/preview_legacy_runs.py` reports missing facts and invalid individual records. Unknown historical state stays unknown. Template and browser adapters now live under `presentation/`; core imports remain independent of that layer. Internal import paths changed accordingly.
+The gate covers locked dependencies, pinned Ruff and mypy, focused core typing, the pytest suite with a provider-call guard, documentation claims, and Git whitespace. It produces no evidence about browser printing, actual provider behavior, or assistive-technology use.
 
-Curated starter-pack rubrics remain authored and unvalidated; existing fictional/adapted scenario content remains exploratory.
+## Historical verification
 
-## Historical verification — does not apply to this working tree
+Historical: Ryan reported 192 passing cases on 2026-09-14. In October he reported 210 passed and 5 failed after a later remediation, with focused typing and documentation passing. The original Ruff invocation did not execute. Corrections to the command and fixtures followed. Those runs describe earlier worktrees.
 
-Historical: Ryan reported **192 passed in 2.60s** from `uv run pytest -q` on 2026-09-14. The October read-only review separately ran 47 focused checks before this implementation. Neither result verifies the current changes.
+## Acceptance still open
 
-## Acceptance boundaries
+- Current owner-run automated gate.
+- One synthetic walkthrough of the exact current workbench, including keyboard and voice use.
+- Browser print, PowerPoint, and slide layout with long content and incomplete records.
+- A bounded live run through the chosen provider, when the owner chooses to spend calls.
+- Human review and calibration of authored scenarios and rubrics.
 
-- First full-suite result has failures; follow-up corrections await verification.
-- No live provider/model-availability verification.
-- No current saved-PDF or PPTX visual acceptance.
-- No screen-reader or real-device accessibility acceptance.
-- Single-process concurrency only; no multi-worker guarantees.
+The operating model remains a local single process. See the [roadmap](ROADMAP.md) for follow-up work.

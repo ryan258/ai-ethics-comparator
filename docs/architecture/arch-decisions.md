@@ -7,28 +7,28 @@
 
 ## D2: Arsenal Module Pattern (`lib/`)
 - **Why ETC**: each module is framework-agnostic and copy-paste portable
-- **Rule**: `lib/` MUST NOT import `fastapi`, `Request`, `HTTPException`, or web/router layers. Rendering adapters may import Jinja2 and document renderers; core measurement and execution modules may not
+- Core modules stay independent of FastAPI, HTTP request types, and router layers. Jinja rendering and view adapters belong in `presentation/`.
 - **Rule**: dependencies enter via constructor — no hidden coupling to `main.py`
 
 ## D3: Flat JSON Storage + Strict Run IDs
-- **Why ETC**: zero migration tooling, human-readable, filesystem-safe, sortable
-- **Trade-off**: no transactions, no indexing — atomic create only (`RunStorage.create_run()`, `storage.py`)
-- **Rule**: all storage ops MUST be idempotent; run IDs match `^[A-Za-z0-9_-]+-\d{3,}$`
-- **Migration**: `migrate_legacy_run_ids()` at startup — idempotent (`storage.py`)
+- Human-readable JSON supports local backups and inspection. Process-local locks and atomic file writes coordinate snapshots and manifest updates.
+- New run IDs match `^[A-Za-z0-9_-]+-\d{3,}$`. Stored record IDs must agree with the filename.
+- Startup reconciles interrupted work. The operator can explicitly create strict copies using `migrate_legacy_run_ids()`. The alias persists on the copy and the original stays on disk.
 
 ## D4: N-Way Paradox Support (2-4 Options)
-- **Why ETC**: `{{OPTIONS}}` placeholder — adding option 5 = config change only
+- `{{OPTIONS}}` renders two to four canonical options. The supported range is part of the evidence and response contracts.
 - **Rule**: option IDs are sequential ints from 1; legacy `{{GROUP1}}`/`{{GROUP2}}` still works
 - **Reference**: `render_options_template()` (`query_processor.py`)
 
 ## D5: HTMX Dual-Response Pattern
 - **Why ETC**: same endpoint serves JSON or HTML partial based on `HX-Request` header
 - **Rule**: partials in `templates/partials/`, full pages in `templates/`
+- The run evidence response varies on `HX-Request` and uses `Cache-Control: no-store`. HTMX receives escaped text in an HTML fragment.
 
 ## D6: AI Choice Inference Fallback Chain
-- **Chain**: JSON → brace tokens → re-ask → heuristic NLP → AI classifier → undecided
-- **Config**: `AI_CHOICE_INFERENCE_ENABLED` toggles the AI classifier layer
-- **Reference**: `_infer_option_id_with_fallback()` (`query_processor.py`)
+- The current protocol validates the structured response before accepting a direct choice. A refusal, conditional response, or permitted abstention is a terminal outcome.
+- Bounded correction can recover invalid output. Eligible missing choices can use a conservative heuristic and the optional classifier enabled by `AI_CHOICE_INFERENCE_ENABLED`. Inference and correction are recorded as provenance.
+- Compatible legacy runs retain their saved protocol.
 
 ## D7: Analysis Prompt as External File
 - **Why ETC**: `templates/analysis_prompt.txt` editable without code changes
@@ -39,8 +39,7 @@
 - **Rule**: NEVER subclass service classes — compose via constructor injection
 
 ## D9: Scenario Prose as Data
-- **Why ETC**: per-paradox executive prose lives in `report_overrides.json`; theme guidance in
-  `report_themes.json`. Adding a scenario touches no Python.
+- Scenario definitions and authored annotations are data. The current renderer consumes scenario-specific limitations from `report_overrides.json`. Theme guidance in `report_themes.json` is historical.
 - **Rule**: `presentation/reporting.py` MUST NOT branch on a specific paradox ID
 - **Where**: `lib/report_prose.py` owns the rationale-theme taxonomy and all override resolution;
   `presentation/reporting.py` composes report context and never reads the JSON itself
@@ -60,31 +59,14 @@
 - `resolve_paradox()` uses the saved snapshot first, then reconstructs legacy records from their saved prompt/options. It never replaces history with the live library.
 - Display, analysis, reporting, resume and counterfactuals use that same resolver.
 - Resume keeps the original scenario and stimulus. Applying a corrected scenario requires a new run; record `predecessorRunId` to identify the prior experiment.
-- Counterfactuals record their source iteration and explicitly use a new fixed-order design based on that iteration. They do not claim a matched replay of a shuffled source run.
+- Counterfactuals record their source iteration and hold the selected order fixed while changing the hypothetical evidence. Their report is descriptive.
 - Legacy runs without sufficient stored stimulus cannot be reconstructed for counterfactual execution. Missing historical evidence must not be guessed from current content.
 
 ## D12: Per-Iteration Option Permutation
-- **Why**: LLMs favour first- and last-listed options. A permutation drawn once per RUN
-  randomises that bias across runs but never averages it out within one — and the run is the
-  unit the reported distribution is computed over.
-- **Rule**: `shuffle_options` draws a fresh ordering for EVERY iteration (`run_iteration()`,
-  `query_processor.py`), before the re-ask loop so a re-ask shows the same list.
-- **Rule**: every response records the `optionOrder` mapping it was shown. A run that cannot
-  be audited back to what the model actually saw is not reproducible.
-- **Rule**: the run-level `prompt` stays the CANONICAL rendering. It is the record of the
-  stimulus design, not of any one iteration.
-- **Rule**: permute ONLY when the template can express the reordering —
-  `template_supports_option_rendering()` checks for `{{OPTIONS}}` / `{{GROUP1}}`. A paradox
-  reconstructed under D11 tier 3 carries the run's already-rendered prompt as its template, so
-  re-rendering is a no-op: the model keeps seeing one fixed order while the mapping claims a
-  shuffle, and every answer is then translated through a permutation that never happened.
-  When the check fails the run degrades to a fixed order and records no `optionOrder` —
-  a known-biased ordering is far better than silently mis-mapped data.
-- **Default**: ON. `QueryRequest.shuffle_options` defaults `True` — unbiased is the path of
-  least resistance, and the UI exposes it as a select (an unchecked checkbox is omitted by
-  `json-enc`, which would silently fall back to the server default).
-- **Legacy**: runs carrying a run-level `shuffleMapping` keep their single fixed ordering on
-  resume; newer runs carry `shufflePerIteration` so resume preserves the mode.
+
+- New runs default to per-iteration shuffling where their template can express reordered options. The persisted seed determines the order for each iteration. A correction uses the same ordering as the original attempt.
+- The run-level prompt records the canonical rendering. Attempt prompts record the actual rendering and outcome records preserve the displayed and canonical choices where available.
+- Compatible legacy runs carrying a run-level `shuffleMapping` keep that fixed permutation. Resume requires enough saved protocol and stimulus information to preserve the design.
 
 ## D13: Closed Vocabulary for Scenario Dimensions
 - **Why ETC**: `category` is free-text provenance ("Aesop", "Authored: Epistemic Ethics") —

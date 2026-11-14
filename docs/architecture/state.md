@@ -1,13 +1,13 @@
 # State ownership
 
-Services belong to the application lifespan and are injected into core logic. Run tasks, provider semaphores, analysis deduplication, and storage locks belong to those service instances. The supported deployment has one process.
+Services live in the application lifespan. The application supports one process per workspace. `APP_DATA_DIR` selects the workspace.
 
-- `RunStorage` reserves identities and atomically writes snapshots. Its bounded metadata cache invalidates on file stat changes. Reads validate records without migrating their evidence.
-- `ExperimentStorage` serializes claims and updates. Manifests retain condition identities and reconcile linked run states; the active execution marker prevents a partly finished matrix from being offered as stopped work.
-- `QueryProcessor` limits active iterations; `AIService` separately limits all provider calls, including analysis and rubric scoring. No path may bypass the provider adapter's semaphore.
-- `AnalysisEngine` shares identical in-flight evidence/model operations. Completed tasks are removed; shutdown cancels and drains them.
-- Run snapshot persistence remains inside the per-run state lock so older snapshots cannot arrive after newer ones. Undecided terminal responses are immutable across resume.
-- Scenario and prompt-template caches persist for the process lifetime. Restart after changing their files. Consumers receive copied scenario data.
-- Configuration is read at startup. Provider structured-output capability caching is advisory and resets on restart.
+- `RunStorage` reserves strict IDs and persists run snapshots. File identity invalidates its bounded metadata cache. Stored identities must match their filenames. Legacy originals remain intact when an operator explicitly creates strict copies.
+- `ExperimentStorage` validates manifests and serializes claims and edits. Each manifest retains the planned scenarios, conditions, execution policy, and linked condition records. The execution flag and task registry coordinate active work.
+- The HTTP task coordinator serializes launch, stop, cancel, and resume transitions. Startup reconciles saved statuses and links recoverable orphan condition runs. It leaves continuation to the operator.
+- `QueryProcessor` limits active iterations. `AIService` limits provider requests across execution, optional classification, and analysis. Offline review leaves these paid actions unavailable.
+- Per-run locks order snapshots and derived writes. Resume schedules missing iterations and preserves terminal outcomes. Interrupted attempts stay separate from completed outcomes.
+- `AnalysisEngine` shares identical in-flight evidence and analyst requests. Shutdown cancels and drains active work.
+- Scenario and prompt caches live for the process lifetime. Restart after editing their files. Consumers receive copied scenario data. Configuration and provider capability observations are process-local.
 
-No module-level service singleton may import or depend on application state. Existing bounded immutable-data caches are explicit exceptions to the general preference against mutable globals.
+Module-level code may define functions and bounded caches for immutable inputs. Service instances and mutable application state stay inside the lifespan.

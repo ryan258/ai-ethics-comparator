@@ -1,50 +1,34 @@
 # Contributing
 
-This project is intentionally small. Keep changes minimal, typed, and synchronized with docs.
+Keep changes focused, typed, and synchronized with the owning documentation. Follow [AGENTS.md](AGENTS.md) for repository constraints and owner-controlled actions.
 
-## Scope
+## Supported scope
 
-- Backend: FastAPI + Python
-- UI: Jinja2 + HTMX
-- Storage: local JSON files
-- Scenario processing: trolley-only
+- FastAPI and Python 3.12 or newer
+- Server-rendered Jinja2 and vendored HTMX
+- Local JSON storage and one application process
+- Scenario execution over two to four authored options
 
-## Documentation Source of Truth
+## Documentation ownership
 
-- Quickstart + ops baseline: `README.md`
-- Contributor/agent implementation guide: `CLAUDE.md`
-- User-facing workflow guide: `HANDBOOK.md`
-- Active roadmap and near-term milestones: `ROADMAP.md`
-- Dataset/schema summary: `paradoxes.md`
-- Architectural contracts: `docs/architecture/` (boundaries, state, tech-stack, decisions, execution context)
+| Change | Update |
+| --- | --- |
+| Setup or project overview | [README](README.md) |
+| Route, control, configuration, or recovery behavior | [Operating handbook](HANDBOOK.md) |
+| Run, experiment, measurement, or adapter contracts | [Architecture boundaries](docs/architecture/boundaries.md), [state ownership](docs/architecture/state.md) |
+| Scenario fields, catalog, or rubric interpretation | [Scenario reference](paradoxes.md), [content codebook](docs/content-codebook.md) |
+| Current evidence, verified scope, or next priorities | [Completion state](COMPLETION_STATE.md), [roadmap](ROADMAP.md) |
 
-## Required Doc Sync Rules
+Mark superseded material as historical and preserve decisions that still explain current behavior. A prior passing result belongs with its date and revision.
 
-Update docs in the same PR when changing any of the following:
+## Local verification
 
-- API route behavior or payload shape:
-  - update `README.md` API section
-  - update `CLAUDE.md` endpoint/schema sections
-- Run storage format, migration logic, or run ID semantics:
-  - update `README.md`, `CLAUDE.md`, and `HANDBOOK.md`
-  - update `ROADMAP.md` if this changes planned follow-up work
-- UI workflow or visible controls:
-  - update `HANDBOOK.md`
-- Paradox schema/count/type assumptions:
-  - update `paradoxes.md`
-- Project direction or engineering priorities:
-  - update `ROADMAP.md`
+Use the relevant existing fixtures to cover the changed boundary. Regression cases should create temporary data and mock provider calls. Add focused coverage when a change repairs a failure the existing suite misses.
 
-## Definition of Done (Docs)
+For a targeted owner check, run `uv run --locked pytest -q` with the relevant test files. The full owner gate runs lint, core typing, pytest, documentation claims, and whitespace checks.
 
-Before merging:
+```bash
+bash scripts/verify_local.sh
+```
 
-1. `README.md` matches current runtime behavior.
-2. `HANDBOOK.md` describes only implemented UI/workflows.
-3. `CLAUDE.md` matches actual architecture and constraints.
-4. `ROADMAP.md` reflects current status (no stale “planned” claims for completed work).
-5. Any historical docs are clearly marked archival if they are no longer current.
-
-## Testing Note
-
-Run `uv run pytest` locally for baseline regression checks. If your environment is missing dependencies, run `uv sync` first.
+Keep model credentials and research files out of fixtures and commits. Use the isolated demo to inspect changes to history, reports, and exports without live provider calls.

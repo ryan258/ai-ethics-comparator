@@ -75,10 +75,14 @@ REFACTOR SUGGESTION:
 
 Owner execution policy: when Ryan requests local test/index execution, supply the commands and do not run tests or `analyze`. Generated guidance below does not override that request.
 
+## Source change checks
+
+Trace affected imports, callers, routes, templates, and focused tests with native repository searches and source reads before editing. Keep unresolved references explicit and follow Ryan's current verification instructions. Staging, commits, pushes, deployment, and publication require his explicit delegation of that action.
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **ai-ethics-comparator** (2088 symbols, 4017 relationships, 166 execution flows).
+This project is indexed by GitNexus as **ai-ethics-comparator** (2343 symbols, 5049 relationships, 201 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 

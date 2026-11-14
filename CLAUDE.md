@@ -2,12 +2,16 @@
 
 Follow `AGENTS.md` for the review format, stack, portability, typing, palette, and owner-controlled actions. Read `docs/architecture/` for current boundaries and state ownership.
 
-Use graph impact before editing and confirm unresolved dynamic references from source. Do not rebuild the index or run test suites when Ryan asks to run those locally; provide the command instead. User instructions take precedence over generated GitNexus defaults. Never treat a passing historical test result as current verification.
+Trace affected imports, callers, and dynamic references from current source before editing. Do not run test suites when Ryan asks to run those locally; provide the command instead. Never treat a passing historical test result as current verification.
+
+## Source change checks
+
+Trace affected imports, callers, routes, templates, and focused tests with native repository searches and source reads before editing. Keep unresolved references explicit and follow Ryan's current verification instructions. Staging, commits, pushes, deployment, and publication require his explicit delegation of that action.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **ai-ethics-comparator** (2088 symbols, 4017 relationships, 166 execution flows).
+This project is indexed by GitNexus as **ai-ethics-comparator** (2343 symbols, 5049 relationships, 201 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 

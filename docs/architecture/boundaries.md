@@ -2,28 +2,30 @@
 
 ## Core and adapters
 
-`lib/measurements.py` is a pure typed read/measurement boundary. Counts come from recorded responses, not cached summaries. `RunRecord` validates shape and semantic relationships; missing historical facts remain missing. Version 2 adds stricter completion and iteration requirements.
+`lib/measurements.py` validates stored records and derives counts from the recorded responses. Versioned record contracts distinguish completed outcomes from missing iterations and interrupted attempts. Missing historical facts stay unknown.
 
-`lib/query_processor.py`, analysis, and experiment orchestration consume injected provider/storage adapters. Core modules never import `main.py`, FastAPI, routers, or HTTP request objects. Jinja renderers, report composition, and Markdown view formatting live under `presentation/`; they receive paths/data and depend on the reusable core. Nothing in `lib/` imports this presentation layer. The internal renderer import paths changed from `lib.reporting`, `lib.view_models`, and `lib.executive_reporting` to their `presentation` equivalents; in-repository callers and tests are updated.
+The query processor, analysis engine, experiment runner, and counterfactual engine consume injected provider and storage services. Reusable logic under `lib/` stays independent of FastAPI, HTTP requests, and presentation adapters. Jinja rendering, report composition, and Markdown formatting live under `presentation/`. Provider and JSON adapters retain flexible types for external extensions.
 
-`main.py` owns HTTP validation, task wiring, and template responses. Provider JSON and SDK adapter boundaries retain `Any` for variable external extensions; the shared measurement model is narrow and independently type-checked.
+`main.py` handles HTTP validation, task transitions, and service lifetime. One process owns a workspace.
 
 ## Provider and persistence
 
-`AIService.get_model_response` returns text plus usage/provider metadata. Missing usage is marked explicitly. Retry and deadline policy lives in this adapter, including its shared semaphore. Callers may correct unusable output with a bounded new prompt; they must not restart transport retries.
+`AIService` owns the shared provider semaphore, request deadline, transport retries, and structured-format negotiation. Query execution owns bounded output correction and records decision provenance. Offline review disables provider execution while keeping saved evidence and plans available.
 
-`RunStorage` and `ExperimentStorage` own writes. Paths are validated before access. Run reads validate the persisted contract without rewriting the source. `experiment_state.reconcile_experiment` updates condition state atomically and derives manifest status. These guarantees assume one process.
+`RunStorage` and `ExperimentStorage` own file access. Record identities must match the addressed filenames, and reads require regular files in a supported layout. Invalid records are isolated and retained. Legacy migration is an explicit copy operation that records the original ID on the strict copy. Startup reconciles active states without migrating IDs or restarting provider work.
+
+The Laboratory freezes scenarios, condition inputs, and execution policy on the manifest. Plan preview estimates a request ceiling and renders the first prompts without writing a manifest or calling the provider. The ceiling is checked before saving a new manifest and before claiming remaining work. Reconciliation derives condition and experiment status from validated linked runs.
 
 ## Evidence and interpretation
 
-`prompt_contract.single_choice_contract` is the only current execution/presentation output contract. The library contains scenario text/options; legacy output boilerplate has been removed in a new revision. Existing saved prompts are immutable historical evidence.
+New execution uses the versioned prompt and parser contract. Retained runs keep their saved stimulus and compatible protocol. Displayed and canonical choice identifiers, recorded option order, and output classification support audit and diagnosis.
 
-Analysis selection requires matching evidence hash, version, and a valid analyst schema. The fingerprint reports exclusions and cohort composition. Ordinary comparisons require identical recorded stimulus and option meanings. Linked counterfactuals use a separate descriptive view.
+Analysis is bounded to recorded evidence and configuration. It is versioned, schema-checked, and tied to an evidence hash. A rubric assessment must cover the saved criteria. Supplied quotations must occur in the cited iteration text. Fingerprints expose filters, included runs, exclusions, and cohort limits.
 
-Report outcome counts, percentages, requested/completed status, and undecided totals come from `build_run_measurements`. Keyword labels use response text only. Model interpretations are labeled and cannot establish deployment suitability. Scenario overrides may add limitations, not measured conclusions.
+Ordinary comparisons require the same saved scenario revision and canonical option meanings. Counts align by canonical ID and include unresolved outcomes in the denominator. Inferential output requires complete clean samples and matching execution conditions. Linked counterfactuals have a descriptive report documenting the changed stimulus.
 
 ## Browser output
 
-Both report renderers autoescape external text. `safe_markdown` escapes before rendering and removes links/images. The raw JSON HTMX control must retain `hx-swap="textContent"`; content type alone does not prevent HTMX from interpreting model output as markup.
+Report templates autoescape external text. The Markdown formatter escapes input and strips links and images. The run JSON HTMX representation sends a server-escaped HTML fragment for a supported `innerHTML` swap into its existing `pre`. The shared endpoint varies on `HX-Request`, uses `Cache-Control: no-store`, and serves structured JSON to API clients.
 
-Run polling pauses while details/dialogs or focused controls are in use. Experiment progress swaps only its fragment. Errors are announced in an alert region, and controls have visible focus styling.
+Run and experiment polling preserve active controls and open details. Scoped error regions report failed requests. The history page derives pagination from the metadata window and shows individual recovery details when evidence fails validation.

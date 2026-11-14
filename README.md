@@ -1,84 +1,78 @@
 # AI Ethics Comparator
 
-A personal, local research workbench for exploring model responses to authored ethical dilemmas. FastAPI serves Jinja2 pages enhanced with vendored HTMX. Runs and experiment manifests are JSON files; no database or frontend build is required.
+A local research workbench for AI governance, evaluation, and scenario design. Use it to plan controlled comparisons, inspect model behavior, and export the evidence behind a briefing. FastAPI serves Jinja2 pages enhanced with vendored HTMX. Runs and experiment manifests are local JSON files.
 
-This measures responses under a particular prompt and configuration. It does not certify moral correctness, a model's internal reasoning, deployment suitability, or a general ethical trait.
+The unit of evidence is an observed response under a recorded stimulus and configuration. Professional use is exploratory and calls for independent evidence and human review of consequential decisions.
 
-## Start
+## Explore with synthetic evidence
+
+```bash
+uv run --locked python scripts/run_demo.py
+```
+
+Open [the offline demo](http://127.0.0.1:8001). Search the saved history, select compatible runs, open the comparison, and download evidence JSON or PowerPoint. The demo uses a temporary data directory and synthetic outcomes.
+
+## Start the workbench
 
 ```bash
 uv sync --locked
-cp .example.env .env
+OFFLINE_REVIEW=1 uv run --locked uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Edit `.env` with your provider credentials and endpoints. Model identifiers come from `models.json`, then environment fallbacks. Their presence in configuration does not verify provider availability.
+Open [the local workbench](http://127.0.0.1:8000). Offline review supports history, plans, saved analysis, and exports. Set `APP_DATA_DIR` to use a separate workspace containing `results/` and `experiments/`. Keep one application process because tasks and storage locks are process-local.
 
-```bash
-uv run uvicorn main:app --host 127.0.0.1 --port 8000
-```
-
-Open [the local workbench](http://localhost:8000). Keep one application process: run tasks, analysis deduplication, and file locks are local to that process. Development reload interrupts active work; resume it deliberately after restart.
+For provider runs, create `.env` from `.example.env` if you have no existing file, configure the provider key and base URL, then restart with `OFFLINE_REVIEW=0`. The model catalog is a configuration list. Provider access depends on your account and the configured endpoint.
 
 ## Workflow
 
-1. Choose a scenario, configured model, iteration count, and optional persona.
-2. Create the run. The JSON API returns `202` with a run ID; poll the saved record for completion. The page updates progress without restarting the form.
-3. Inspect recorded choices, undecided outcomes, raw responses, and failures. Resume executes only missing iterations and preserves terminal undecided outcomes.
-4. Optionally request analyst interpretation of a stopped run. This makes additional provider calls. Simultaneous identical requests share one analysis operation.
-5. Open a saved-evidence report or export JSON/PPTX. HTML reports support browser Print / Save as PDF. Report generation makes no model calls.
+1. Choose a scenario, configured model, iteration count, and optional persona. For multiple conditions, use **Laboratory** to preview the request ceiling, save the manifest, and then execute it.
+2. Watch recorded progress on the result card. Stop a run or a matrix when needed and resume missing work from the saved checkpoints.
+3. Inspect the displayed choice, canonical choice, response, ordering, and outcome status. Open **View Run JSON** to inspect saved attempts.
+4. Optionally request analyst interpretation of a stopped run. This uses additional provider calls. Preview a hypothetical intervention from an eligible source iteration before running it.
+5. Open a brief or compare compatible saved runs. Export JSON or PowerPoint, or use the browser to print an HTML report to PDF. These actions use saved evidence.
 
-History supports search and pagination. Comparison checkboxes constrain selection to matching stored scenario revisions and option meanings. Laboratory checkboxes avoid modifier-key multiselect, and Save setup / Restore saved setup retain one experiment preset on the current device.
+History supports search, pagination, and recovery details for damaged records. Laboratory supports named setups saved in the current browser.
 
 ## Evidence contracts
 
-- New scenarios use one JSON output contract from `lib/prompt_contract.py`. Historical saved prompts are preserved. The scenario library revision changed on 2026-10-03.
-- New runs record `schemaVersion`, `protocolVersion`, a scenario snapshot, `shuffleSeed`, and per-response option mappings. `shuffleSeed` controls option order; generation `params.seed` is a separate provider setting.
-- `responses` contains terminal outcomes. Undecided is an outcome, not an unexecuted iteration. Interrupted attempts are retained separately and never counted as completed responses.
-- `build_run_measurements()` computes percentages from all recorded outcomes, including undecided. Requested-but-missing iterations are reported separately.
-- Attempts retain prompts, raw output, available usage, provider metadata, and inference details. Failed transport usage and older call histories may be unavailable; JSON export is the complete **stored record**, not a guarantee of complete provider accounting.
-- Heuristic report labels use response text only. Analyst judgments are separately identified, schema-checked, versioned, and tied to an evidence hash.
-- Fingerprints list their included cohort and exclusions. They describe the sampled scenarios, personas, configurations, and evaluators, not a population-wide model rating.
+- New runs record a protocol version, scenario snapshot, execution policy, shuffle seed, and outcome provenance. The option-order seed and the provider generation seed are independent settings.
+- `responses` contains terminal outcomes. Decision shares use all recorded outcomes, including unresolved outcomes. Unexecuted iterations and interrupted attempts are reported separately.
+- Stored attempts retain the prompts, raw output, available usage, provider metadata, and inference details captured by the app. JSON export embeds the complete stored record. Historical attempts and usage may be unknown.
+- Comparisons align choices by verified canonical option meaning. They show observed distributions and disclose when incomplete or unmatched conditions rule out inferential statistics.
+- Analyst outputs are schema-checked, versioned, and linked to an evidence hash. Fingerprints include sampled cohorts and exclusions. Both depend on the saved evidence and evaluator.
 
 ## Features and limits
 
-**Experiments:** create a bounded matrix, execute it, cancel individual runs, and continue unfinished conditions. Completed outcomes are retained. Ambiguous legacy condition identities require individual run recovery.
+**Experiments** save the scenario revision and condition settings used for execution. Preview the first prompt for each condition, planned runs, primary iterations, and a request ceiling. Continue unfinished conditions after a stop, with completed outcomes retained.
 
-**Counterfactuals:** a linked child run injects hypothetical evidence drawn from a response. Its dedicated descriptive report shows both prompts and configurations. This is not verified new evidence or a causal test: stimulus and option-order conditions may differ. Ordinary comparisons still require identical stored stimuli.
+**Counterfactuals** let you choose a source iteration and preview the exact hypothetical intervention prompt. A linked descriptive report records the intervention and its source. Treat the outcome as exploratory evidence under the changed stimulus.
 
-**Reports:** single-run briefs, comparison reports, square insight slides, JSON, and PPTX. Partial/failed/unknown run status is visible. Light/dark choices propagate through the brief renderer. Browser PDF pagination and slide layout require inspection in the browser used to export.
+**Reports** include single-run briefs, comparison reports, square insight slides, a redacted outcome brief, JSON, and PowerPoint. HTML offers light and dark themes where supported. Inspect PDF pagination and PowerPoint layout in the application that will deliver the artifact.
 
-**Content:** the library contains 197 scenarios. `scenario_packs.json` identifies a bounded governance starter pack. Categories aid navigation; dimension tags and authored rubrics are explicitly unvalidated. Historical literary/adapted framings remain part of the exploratory library. See [the content codebook](docs/content-codebook.md).
+**Content** includes a governance starter pack and a larger exploratory scenario library. Categories support discovery. Dimension tags and rubrics are authored annotations pending validation. [Content codebook](docs/content-codebook.md)
 
 ## Configuration
 
-Required: `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `APP_BASE_URL`.
+Provider execution requires `OPENROUTER_API_KEY` and `OPENROUTER_BASE_URL`. Set `APP_BASE_URL` to the browser origin you intend to use.
 
-Optional: `APP_NAME`, `DEFAULT_MODEL`, `ANALYST_MODEL`, `REPORT_THEME`, `MAX_ITERATIONS`, `AI_CONCURRENCY_LIMIT`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY`, `AI_REQUEST_TIMEOUT`, `AI_CHOICE_INFERENCE_ENABLED`.
-
-Defaults: shared provider concurrency 2, transport retries 2, total provider-call deadline 120 seconds, choice classifier disabled. The SDK does not add retries. Query execution does not retry an exhausted transport operation. Output correction permits two reasks. Structured-format negotiation can add one fallback request. Analysis and classifier calls use the same provider limiter.
+Optional settings include `OFFLINE_REVIEW`, `APP_DATA_DIR`, `DEFAULT_MODEL`, `ANALYST_MODEL`, `MAX_ITERATIONS`, and `MAX_EXPERIMENT_PROVIDER_REQUESTS`. [Configuration reference](HANDBOOK.md#configuration)
 
 ## API and operation
 
-See [HANDBOOK.md](HANDBOOK.md) for current routes, asynchronous examples, recovery, and configuration. Start with loopback binding. Browser mutation requests validate Host, Origin, Referer, and cross-site fetch context; local headerless CLI requests remain supported. This is a personal single-process tool, not an internet-facing authenticated service.
+Bind to loopback for the supported personal, single-process setup. Browser mutations check Host, Origin, Referer, and cross-site fetch context. Local CLI clients can send requests without browser headers. The handbook covers asynchronous workflows, manifest downloads, and explicit legacy recovery with originals preserved. [Operating handbook](HANDBOOK.md)
 
 ## Verification
 
-The first owner-run verification reported 210 passed and 5 failed; focused typing and documentation checks passed. The failing fixtures and lint invocation have been corrected, with the follow-up run pending. Run the complete local command below and retain its output:
+Current acceptance is pending an owner run of the locked local gate. Earlier results are recorded by date. [Completion state](COMPLETION_STATE.md)
 
 ```bash
 bash scripts/verify_local.sh
 ```
 
-This runs pinned lint, focused static typing, pytest, and documentation contracts, with a guard against unmocked provider calls. It does not rebuild GitNexus or call live providers. A read-only historical-data preview is separate:
-
-```bash
-uv run python scripts/preview_legacy_runs.py
-```
-
-The preview does not rewrite files, fill in unknown facts, or generate paid analyses.
+The gate runs pinned lint, focused static typing, pytest with a provider-call guard, documentation checks, and Git whitespace checks.
 
 ## Architecture
 
 `main.py` wires request handling and task lifecycles. `lib/query_processor.py` executes iterations; `lib/ai_service.py` owns provider limits and retries; `lib/run_executor.py` checkpoints runs; `lib/experiment_state.py` reconciles manifests. `lib/measurements.py` provides the typed read boundary and shared counts. Analysis and rendering consume saved evidence through explicit adapters.
 
-Core logic does not import application routes or the presentation layer. Jinja rendering, report composition, and Markdown formatting live under `presentation/`; they consume the reusable core. The internal imports formerly under `lib.reporting`, `lib.view_models`, and `lib.executive_reporting` now use `presentation`. See [architecture boundaries](docs/architecture/boundaries.md).
+Jinja rendering, report composition, and Markdown formatting live under `presentation/` and consume the reusable core. [Architecture boundaries](docs/architecture/boundaries.md)
