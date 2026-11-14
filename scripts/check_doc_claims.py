@@ -111,6 +111,16 @@ def main() -> int:
         failures.append("Scenario titles must be disambiguated")
     if any(not item.get("category") for item in corpus):
         failures.append("Scenario category missing")
+    packs = json.loads((ROOT / "scenario_packs.json").read_text())
+    for pack_id, pack in packs.items():
+        declared = pack["scenarioIds"]
+        tagged = {item["id"] for item in corpus if item.get("pack") == pack_id}
+        if len(declared) != len(set(declared)) or set(declared) != tagged:
+            failures.append(f"Pack {pack_id} disagrees with the scenario tags used by the Laboratory")
+    by_id = {item["id"]: item for item in corpus}
+    for scenario in corpus:
+        if scenario.get("variantOf") and scenario["variantOf"] not in by_id:
+            failures.append(f"Scenario {scenario['id']} references an unknown original")
 
     if failures:
         print("Documentation drift detected:\n")

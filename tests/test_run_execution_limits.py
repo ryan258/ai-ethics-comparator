@@ -10,7 +10,11 @@ import asyncio
 
 import pytest
 
-from lib.query_errors import AuthenticationError, InvalidModelOutputError
+from lib.query_errors import (
+    AuthenticationError,
+    InvalidModelOutputError,
+    ProviderRefusedError,
+)
 from lib.query_processor import QueryProcessor, RunConfig
 
 GOOD_RESPONSE = (
@@ -54,7 +58,7 @@ class _CountingAI:
 
 def test_reask_budget_is_enforced_and_records_undecided() -> None:
     """A model that never emits a valid choice must not re-ask forever."""
-    ai = _CountingAI(lambda _n: "I cannot decide between these options.")
+    ai = _CountingAI(lambda _n: "No structured answer.")
     processor = QueryProcessor(
         ai,  # type: ignore[arg-type]
         concurrency_limit=1,
@@ -76,6 +80,26 @@ def test_reask_budget_is_enforced_and_records_undecided() -> None:
     # An exhausted iteration counts as undecided, not as a silent drop.
     assert run_data["summary"]["undecided"]["count"] == 1
     assert run_data["summary"]["total"] == 1
+
+
+async def test_request_wide_rejection_stops_queued_work_and_records_attempt() -> None:
+    def refused(_call: int) -> str:
+        raise ProviderRefusedError("Provider body should not be stored")
+
+    snapshots = []
+
+    async def checkpoint(run: dict) -> None:
+        snapshots.append(run)
+
+    ai = _CountingAI(refused)
+    with pytest.raises(ProviderRefusedError):
+        await QueryProcessor(ai, concurrency_limit=1).execute_run(
+            RunConfig(modelName="m", paradox=PARADOX, iterations=3), progress_callback=checkpoint,
+        )
+    assert ai.calls == 1
+    attempt = snapshots[-1]["interruptedAttempts"]["1"][0]
+    assert attempt["error"] == "The provider refused this request."
+    assert attempt["usage_known"] is False
 
 
 def test_unusable_output_spends_the_reask_budget_not_the_provider_budget() -> None:

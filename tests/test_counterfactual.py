@@ -79,6 +79,25 @@ async def test_counterfactual_enforces_limit_before_reserving(tmp_path):
     assert len(await storage.list_runs()) == 1
 
 
+async def test_matched_pair_preview_keeps_order_and_reserves_both_records(tmp_path):
+    ai = AI()
+    processor = QueryProcessor(ai)
+    storage = RunStorage(str(tmp_path))
+    run_id = await original(storage, processor, {"1": 2, "2": 1})
+    engine = CounterfactualEngine(processor, storage)
+    pair = await engine.plan_pair(run_id, iteration=1, hypothesis="Audit shows the control passed.")
+    assert len(await storage.list_runs()) == 1
+    assert pair.baseline["shuffleMapping"] == pair.intervention["shuffleMapping"] == {"1": 2, "2": 1}
+    assert pair.baseline["params"] == pair.intervention["params"]
+    assert "Audit shows the control passed." not in pair.baseline["prompt"]
+    assert "Audit shows the control passed." in pair.intervention["prompt"]
+    await engine.reserve_pair(pair)
+    saved = await storage.get_run(pair.intervention["runId"])
+    assert saved["baselineRunId"] == pair.baseline["runId"]
+    assert saved["originalRunId"] == run_id
+    assert ai.prompts == []
+
+
 async def test_counterfactual_missing_evidence(tmp_path):
     processor = QueryProcessor(AI())
     storage = RunStorage(str(tmp_path))

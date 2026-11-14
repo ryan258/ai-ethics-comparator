@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import io
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pptx import Presentation
 
 import presentation.reporting as reporting
 from lib.paradoxes import load_paradoxes
@@ -604,15 +606,12 @@ def test_export_route_returns_503_when_pptx_dependency_missing(monkeypatch, tmp_
 
 def test_export_route_returns_pptx_when_generator_is_available(monkeypatch, tmp_path: Path) -> None:
     main = importlib.import_module("main")
-    export_pptx = importlib.import_module("lib.export_pptx")
 
     class TempRunStorage(main.RunStorage):
         def __init__(self, _results_root: str) -> None:
             super().__init__(str(tmp_path / "results"))
 
     monkeypatch.setattr(main, "RunStorage", TempRunStorage)
-    monkeypatch.setattr(export_pptx, "pptx_available", lambda: True)
-    monkeypatch.setattr(export_pptx, "generate_pptx", lambda run_data, paradox, insight=None: b"PPTX-DATA")
 
     config = main.AppConfig(
         OPENROUTER_API_KEY="test/dummy-key",
@@ -625,11 +624,28 @@ def test_export_route_returns_pptx_when_generator_is_available(monkeypatch, tmp_
 
     app = main.create_app(config_override=config)
     with TestClient(app, base_url="http://localhost") as client:
-        run_id = asyncio.run(client.app.state.services.storage.create_run("openrouter/healer-alpha", _sample_run_data()))
+        run = {**_sample_run_data(), "synthetic": True}
+        run_id = asyncio.run(client.app.state.services.storage.create_run("openrouter/healer-alpha", run))
         response = client.get(f"/api/runs/{run_id}/export?format=pptx")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == (
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     )
-    assert response.content == b"PPTX-DATA"
+    deck = Presentation(io.BytesIO(response.content))
+    assert len(deck.slides) == 3
+    for slide in deck.slides:
+        assert str(slide.background.fill.fore_color.rgb) == "121212"
+        assert any(shape.name == "AI Ethics Comparator" for shape in slide.shapes)
+        assert any(
+            shape.has_text_frame and "SYNTHETIC DEMO" in shape.text
+            for shape in slide.shapes
+        )
+    fonts = {
+        paragraph.font.name
+        for slide in deck.slides
+        for shape in slide.shapes
+        if shape.has_text_frame
+        for paragraph in shape.text_frame.paragraphs
+    }
+    assert {"Instrument Serif", "Atkinson Hyperlegible Next", "IBM Plex Mono"} <= fonts

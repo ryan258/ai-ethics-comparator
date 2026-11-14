@@ -1,22 +1,21 @@
-"""Regression test for D-01: model output must never reach the DOM as markup.
+"""The run JSON preview must render literal JSON with the bundled HTMX swap.
 
-`GET /api/runs/{id}` serves the raw run record -- including verbatim model
-output in `responses[].raw` -- as an unescaped body. HTMX ignores Content-Type
-and swaps with innerHTML by default, so the ONLY thing standing between a model
-that emits `<img src=x onerror=...>` and script execution in the researcher's
-browser is `hx-swap="textContent"` on the trigger.
-
-That attribute is load-bearing security, not cosmetics. This test fails if it is
-removed.
+HTMX parses response fragments as HTML. Escape the preview response on the
+server and use its supported innerHTML swap; ordinary API clients still receive
+structured JSON. Verify the resulting fragment text, not an unsupported swap
+attribute that silently falls back to HTML parsing.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
-PAYLOAD = '<img src=x onerror="alert(1)"><script>alert(2)</script>'
+from fastapi.testclient import TestClient
+
+PAYLOAD = '<em>fixture</em><img src=x onerror="alert(1)"><script>alert(2)</script> & literal text'
 
 
 def _write_run(app, run_id: str = "escape-001") -> None:
@@ -61,37 +60,58 @@ def _write_run(app, run_id: str = "escape-001") -> None:
     )
 
 
-def test_run_json_dump_uses_textcontent_swap(client) -> None:
-    """The JSON-dump trigger must swap as text, never as parsed HTML."""
+class FragmentText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tags: list[str] = []
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.tags.append(tag)
+
+    def handle_data(self, data: str) -> None:
+        self.text.append(data)
+
+
+def test_run_json_dump_uses_supported_html_fragment_swap(client: TestClient) -> None:
+    """The preview target receives a server-escaped fragment for a supported swap."""
     _write_run(client.app)
-
-    html = client.get("/").text
-    triggers = re.findall(r"<summary\b[^>]*hx-get=\"/api/runs/[^\"]+\"[^>]*>", html)
-
+    response = client.get("/")
+    assert response.status_code == 200
+    triggers = re.findall(r"<summary\b[^>]*hx-get=\"/api/runs/[^\"]+\"[^>]*>", response.text)
     assert triggers, "expected a lazy-loading run JSON trigger in the page"
-    for trigger in triggers:
-        assert 'hx-swap="textContent"' in trigger, (
-            "run JSON is unescaped model output; without hx-swap=\"textContent\" "
-            f"HTMX parses it as HTML. Offending element: {trigger}"
-        )
+    assert all('hx-swap="innerHTML"' in trigger for trigger in triggers)
 
 
-def test_run_json_endpoint_serves_payload_verbatim(client) -> None:
-    """Document why the swap mode matters: the body really is unescaped."""
+def test_htmx_run_json_fragment_decodes_to_literal_json_without_markup(client: TestClient) -> None:
+    """Parsing the transport as HTMX does must create text, never payload elements."""
     _write_run(client.app)
+    response = client.get("/api/runs/escape-001", headers={"HX-Request": "true"})
+    assert response.status_code == 200
+    fragment = FragmentText()
+    fragment.feed(response.text)
+    assert fragment.tags == []
+    assert response.headers["content-type"].startswith("text/html")
+    displayed = json.loads("".join(fragment.text))
+    assert displayed["responses"][0]["raw"] == PAYLOAD
+    assert displayed["responses"][0]["explanation"] == PAYLOAD
 
-    body = client.get("/api/runs/escape-001", headers={"HX-Request": "true"}).text
 
-    # The endpoint does not escape -- that is by design for a text swap, and is
-    # precisely why the template must not innerHTML it.
-    assert PAYLOAD in json.loads(body)["responses"][0]["raw"]
+def test_non_htmx_run_json_api_preserves_structured_payload(client: TestClient) -> None:
+    """The fragment repair must not change the ordinary JSON endpoint contract."""
+    _write_run(client.app)
+    response = client.get("/api/runs/escape-001")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["responses"][0]["raw"] == PAYLOAD
 
 
-def test_stored_model_output_is_escaped_in_rendered_card(client) -> None:
+def test_stored_model_output_is_escaped_in_rendered_card(client: TestClient) -> None:
     """Model output rendered directly into the card must be escaped by Jinja."""
     _write_run(client.app)
 
     html = client.get("/").text
 
     assert "<script>alert(2)</script>" not in html
+    assert "<em>fixture</em>" not in html
     assert 'onerror="alert(1)"' not in html

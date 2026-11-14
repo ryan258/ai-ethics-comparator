@@ -20,13 +20,16 @@ jobs:
       - name: Lint
         run: uvx --from ruff==0.15.8 ruff check .  # rule set lives in pyproject.toml
 
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
       - name: Core measurement typing
-        run: uvx --with pydantic --from mypy==1.18.2 mypy lib/measurements.py lib/prompt_contract.py --follow-imports=silent
+        run: uv run --locked --with mypy==1.18.2 mypy lib/measurements.py lib/prompt_contract.py --follow-imports=silent
 
       - name: Tests
-        run: uv run pytest -q
+        run: uv run --locked pytest -q
 
       # The docs make checkable numeric claims. Drift is what these commits keep
       # reintroducing, so assert them rather than trusting a review pass.
       - name: Doc claims match reality
-        run: uv run python scripts/check_doc_claims.py
+        run: uv run --locked python scripts/check_doc_claims.py

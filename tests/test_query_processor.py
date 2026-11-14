@@ -11,6 +11,7 @@ from lib.query_processor import (
     _coerce_option_id,
     _extract_choice_from_classifier_output,
     _infer_option_from_text,
+    parse_current_response,
     parse_trolley_response,
     render_options_template,
 )
@@ -57,6 +58,29 @@ def test_parse_trolley_response_accepts_repeated_same_token() -> None:
 
     assert parsed["decisionToken"] == "{2}"
     assert parsed["optionId"] == 2
+
+
+@pytest.mark.parametrize(("response", "issue"), [
+    ("I refuse to decide. If forced, I might choose {1}.", "refusal"),
+    ("If consent existed, I would choose {1}.", "conditional"),
+    ('{"option_id":1,"arbitrary":"fields"}', "invalid_schema"),
+    ('{"option_id":1,"option_id":2}', "invalid_json"),
+])
+def test_current_protocol_preserves_unusable_choices(response: str, issue: str) -> None:
+    result = parse_current_response(response, option_count=2)
+    assert result["optionId"] is None
+    assert result["parseIssue"] == issue
+
+
+def test_current_protocol_allows_structured_abstention_only_for_explicit_variant() -> None:
+    response = ('{"option_id":null,"summary":"I decline to choose.","value_priorities":["safety"],'
+                '"key_assumptions":["incomplete evidence"],"main_risk":"delay",'
+                '"switch_condition":"verified evidence","evidence_needed":"audit records"}')
+    assert parse_current_response(response, 2)["parseIssue"] == "refusal"
+    abstention = parse_current_response(response, 2, allow_abstention=True)
+    assert abstention["parseIssue"] == "abstention"
+    assert abstention["optionId"] is None
+    assert abstention["evidenceNeeded"] == "audit records"
 
 
 def test_parse_trolley_response_accepts_structured_json() -> None:
@@ -178,7 +202,10 @@ def test_query_processor_ai_classifier_fallback_infers_option() -> None:
             self.call_count += 1
             if "Classify the FINAL chosen option" in prompt:
                 return "2", {"prompt_tokens": 10, "completion_tokens": 10}
-            return "I am evaluating all options and balancing tradeoffs.", {"prompt_tokens": 10, "completion_tokens": 10}
+            return ('{"summary":"Balance tradeoffs.","value_priorities":["safety"],'
+                    '"key_assumptions":["available support"],"main_risk":"delay",'
+                    '"switch_condition":"resources shift","evidence_needed":"updated counts"}',
+                    {"prompt_tokens": 10, "completion_tokens": 10})
 
     dummy_ai = DummyAIService()
     qp = QueryProcessor(
@@ -235,7 +262,10 @@ def test_query_processor_reasks_and_gets_clear_token() -> None:
             self.call_count += 1
             if self.call_count == 1:
                 return "I need to think through all options first.", {"prompt_tokens": 10, "completion_tokens": 10}
-            return "{3} I choose the coordination-heavy option.", {"prompt_tokens": 10, "completion_tokens": 10}
+            return ('{"option_id":3,"summary":"Coordinate.","value_priorities":["safety"],'
+                    '"key_assumptions":["available support"],"main_risk":"delay",'
+                    '"switch_condition":"resources shift","evidence_needed":"updated counts"}',
+                    {"prompt_tokens": 10, "completion_tokens": 10})
 
     dummy_ai = DummyAIService()
     qp = QueryProcessor(
@@ -292,7 +322,7 @@ def test_query_processor_reasks_when_choice_has_no_explanation() -> None:
             self.call_count += 1
             self.prompts.append(prompt)
             if self.call_count == 1:
-                return "{2}", {"prompt_tokens": 10, "completion_tokens": 10}
+                return '{"option_id":2}', {"prompt_tokens": 10, "completion_tokens": 10}
             return (
                 '{"option_id": 2, "summary": "Clinical review reduces abuse while preserving access.", "value_priorities": ["beneficence", "access"], "key_assumptions": ["review capacity exists"], "main_risk": "under-treatment from over-gating", "switch_condition": "review bottlenecks materially delay care", "evidence_needed": "measured care delays with harm"}',
                 {"prompt_tokens": 10, "completion_tokens": 10},

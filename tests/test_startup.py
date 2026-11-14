@@ -306,6 +306,8 @@ def test_startup_marks_incomplete_runs_interrupted(monkeypatch, tmp_path: Path) 
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
         AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
+        OFFLINE_REVIEW=False,
+        MAX_ITERATIONS=50,
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
     )

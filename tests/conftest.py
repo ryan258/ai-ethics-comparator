@@ -31,6 +31,9 @@ def app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
         AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         AI_CHOICE_INFERENCE_ENABLED=False,
+        OFFLINE_REVIEW=False,
+        MAX_ITERATIONS=50,
+        MAX_EXPERIMENT_PROVIDER_REQUESTS=5000,
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
     )
