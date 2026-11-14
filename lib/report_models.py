@@ -112,6 +112,9 @@ class SingleRunReport(StrictModel):
     category: str
     generated_at_label: str
     prompt_hash_short: str
+    prompt_hash: str = ""
+    evidence_hash: str = ""
+    analyst_template_hash: str = ""
     analyst_model: str
     executive_summary: str
     analysis_snapshot: str
@@ -159,6 +162,9 @@ class SingleRunReport(StrictModel):
     option_stats: list[ReportOptionStat] = Field(default_factory=list)
     rationale_clusters: list[RationaleCluster] = Field(default_factory=list)
     undecided_count: int = 0
+    abstention_count: int = 0
+    refusal_count: int = 0
+    conditional_count: int = 0
     undecided_percentage_label: str = "0.0%"
     responses: list[ReportResponse] = Field(default_factory=list)
     raw_appendix_responses: list[ReportResponse] = Field(default_factory=list)
@@ -185,9 +191,8 @@ class ComparisonOptionStat(StrictModel):
     percentage: float = 0.0
     percentage_label: str = "0.0%"
     is_leader: bool = False
-    color: str
-    ci_lower: float = 0.0
-    ci_upper: float = 0.0
+    ci_lower: float | None = None
+    ci_upper: float | None = None
 
 
 class ComparisonModelSummary(StrictModel):
@@ -197,8 +202,6 @@ class ComparisonModelSummary(StrictModel):
     response_count: int = 0
     option_stats: list[ComparisonOptionStat] = Field(default_factory=list)
     observed: list[int] = Field(default_factory=list)
-    donut_svg: str = ""
-    donut_data: list[DonutSlice] = Field(default_factory=list)
 
 
 class ChiSquareResult(StrictModel):
@@ -211,23 +214,27 @@ class ChiSquareResult(StrictModel):
 
 class OptionEffect(StrictModel):
     label: str
-    p1: float
-    p2: float
-    h: float
-    interpretation: str
+    p1: float | None
+    p2: float | None
+    delta_pp: float | None = None
+    h: float | None = None
+    interpretation: str = ""
 
 
 class PairwiseComparison(StrictModel):
     model_a: str
     model_b: str
+    run_a: str = ""
+    run_b: str = ""
     chi_square: ChiSquareResult | None = None
     option_effects: list[OptionEffect] = Field(default_factory=list)
+    inference_note: str = ""
 
 
 class DeltaValue(StrictModel):
     model: str
     count: int = 0
-    percentage: float = 0.0
+    percentage: float | None = None
 
 
 class DeltaRow(StrictModel):
@@ -238,6 +245,7 @@ class DeltaRow(StrictModel):
 
 class DeltaTable(StrictModel):
     model_names: list[str] = Field(default_factory=list)
+    run_ids: list[str] = Field(default_factory=list)
     rows: list[DeltaRow] = Field(default_factory=list)
 
 

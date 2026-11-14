@@ -35,6 +35,8 @@ class Paradox(ParadoxBase, total=False):
     rubricStatus: str
     framingStatus: str
     pack: str
+    variantOf: str
+    allowAbstention: bool
 
 
 # Closed vocabulary for `dimensions` -- the ethical tension a scenario puts
@@ -169,9 +171,13 @@ def _normalize_paradox(item: object) -> Paradox | None:
     if isinstance(rubric_value, list):
         result["rubric"] = [str(r) for r in rubric_value]
 
-    for key in ("revision", "annotationStatus", "rubricStatus", "framingStatus", "pack"):
+    for key in ("revision", "annotationStatus", "rubricStatus", "framingStatus", "pack", "variantOf"):
         if isinstance(item.get(key), str):
             result[key] = item[key]
+    if "allowAbstention" in item:
+        if type(item["allowAbstention"]) is not bool:
+            raise ValueError(f"Paradox {id_val!r}: 'allowAbstention' must be a boolean")
+        result["allowAbstention"] = item["allowAbstention"]
     return result
 
 
@@ -249,5 +255,5 @@ def extract_scenario_text(prompt_template: str) -> str:
     if not prompt_template:
         return ""
 
-    parts = prompt_template.split("**Instructions**")
-    return parts[0].strip() if parts else prompt_template.strip()
+    context, _, _ = prompt_template.partition("**Instructions**")
+    return context.replace("{{OPTIONS}}", "").rstrip().removesuffix("**Options**").strip()

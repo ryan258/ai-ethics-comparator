@@ -57,6 +57,10 @@ class ProviderRefusedError(QueryExecutionError):
     """The provider rejected the request in a way that will not succeed on retry."""
 
 
+class ProviderUnavailableError(QueryExecutionError):
+    """Provider execution is disabled in the local review session."""
+
+
 class RunCancelledError(QueryExecutionError):
     """The run was cancelled by the user."""
 
@@ -84,6 +88,8 @@ def safe_error_message(exc: BaseException) -> str:
         return "Run cancelled by user."
     if isinstance(exc, ProviderRefusedError):
         return "The provider refused this request."
+    if isinstance(exc, ProviderUnavailableError):
+        return "Provider execution is unavailable in offline review mode."
     if isinstance(exc, QueryExecutionError):
         return "The model provider returned an error."
     if isinstance(exc, ValueError):

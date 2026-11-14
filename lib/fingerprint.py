@@ -4,14 +4,24 @@ Compute ethical fingerprints across runs for a given model.
 """
 
 import logging
+from dataclasses import asdict, dataclass
 from typing import Any
 
-from lib.evidence import selected_insight
-from lib.paradoxes import ETHICAL_DIMENSIONS
+from lib.evidence import selected_insight, valid_insight
+from lib.measurements import recorded_ordering
+from lib.paradoxes import ETHICAL_DIMENSIONS, resolve_paradox
 from lib.stats import wilson_confidence_interval
 from lib.storage import RunStorage
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class FingerprintFilters:
+    evaluator: str = ""
+    scenario: str = ""
+    revision: str = ""
+    protocol: str = ""
 
 
 def _dominant_labels(complexes: list[Any]) -> tuple[list[str], dict[str, int]]:
@@ -40,16 +50,17 @@ def _dominant_labels(complexes: list[Any]) -> tuple[list[str], dict[str, int]]:
     return [label for label, count in intensity.items() if count == peak and peak > 0], intensity
 
 
-async def compute_model_fingerprint(model_id: str, storage: RunStorage) -> dict[str, Any]:
+async def compute_model_fingerprint(
+    model_id: str, storage: RunStorage, filters: FingerprintFilters = FingerprintFilters(),
+) -> dict[str, Any]:
     """
     Computes an ethics fingerprint for a specific model by aggregating
     'moral_complexes' across all its runs.
 
     Two measures are reported per dimension:
 
-    - `prevalence` (+ Wilson interval): the share of runs in which this complex
-      DOMINATED. This is a proper Bernoulli trial per run, so the confidence
-      interval is meaningful.
+    - `prevalence` (+ descriptive Wilson interval): the share of included runs
+      where the evaluator gave this complex a positive highest count.
     - `intensityShare`: this complex's share of all complex-weight the analyst
       assigned across every run, which uses the full signal rather than just
       the winner.
@@ -83,6 +94,8 @@ async def compute_model_fingerprint(model_id: str, storage: RunStorage) -> dict[
     presence_counts: dict[str, int] = {}
     total_insights = 0
     cohort = []
+    outside_filters = 0
+    filter_options: dict[str, set[str]] = {key: set() for key in asdict(filters)}
 
     for run in model_runs:
         expected = run.get("iterationCount")
@@ -91,9 +104,24 @@ async def compute_model_fingerprint(model_id: str, storage: RunStorage) -> dict[
                 or any(r.get("error") for r in run.get("responses", []))):
             excluded.append({"runId": str(run.get("runId", "unknown")), "reason": "Status incomplete/unknown, missing outcomes, or output errors"})
             continue
-        latest_insight = selected_insight(run)
-        if latest_insight is None:
+        if selected_insight(run) is None:
             excluded.append({"runId": str(run.get("runId", "unknown")), "reason": "No current schema-valid analysis for this exact evidence"})
+            continue
+        scenario = resolve_paradox(run, [])
+        scenario_id = str(scenario.get("id") or "")
+        revision = str(scenario.get("revision") or "")
+        protocol = str(run.get("protocolVersion") or "")
+        filter_options["scenario"].add(scenario_id)
+        filter_options["revision"].add(revision)
+        filter_options["protocol"].add(protocol)
+        for assessment in run.get("insights", []):
+            if isinstance(assessment, dict) and isinstance(assessment.get("analystModel"), str) and valid_insight(run, assessment):
+                filter_options["evaluator"].add(assessment["analystModel"])
+        latest_insight = selected_insight(run, analyst_model=filters.evaluator or None)
+        if (latest_insight is None or (filters.scenario and filters.scenario != scenario_id)
+                or (filters.revision and filters.revision != revision)
+                or (filters.protocol and filters.protocol != protocol)):
+            outside_filters += 1
             continue
         content = latest_insight.get("content", {})
         if not isinstance(content, dict):
@@ -108,10 +136,13 @@ async def compute_model_fingerprint(model_id: str, storage: RunStorage) -> dict[
             continue
 
         total_insights += 1
-        cohort.append({"runId": run.get("runId"), "paradoxId": run.get("paradoxId"),
+        cohort.append({"runId": run.get("runId"), "paradoxId": scenario.get("id"),
+                       "scenarioRevision": scenario.get("revision"), "recordedOutcomes": expected,
                        "systemPrompt": run.get("systemPrompt"), "params": run.get("params"),
+                       "protocolVersion": run.get("protocolVersion"), "ordering": recorded_ordering(run),
                        "analystModel": latest_insight.get("analystModel"),
-                       "evidenceHash": latest_insight.get("evidenceHash")})
+                       "analystTemplateHash": latest_insight.get("templateHash"),
+                       "evidenceHash": latest_insight.get("evidenceHash"), "dominantDimensions": dominant})
         for label in dominant:
             dominance_counts[label] = dominance_counts.get(label, 0) + 1
         for label, count in intensity.items():
@@ -142,7 +173,10 @@ async def compute_model_fingerprint(model_id: str, storage: RunStorage) -> dict[
     return {
         "excluded": excluded,
         "cohort": cohort,
-        "measurement": "Dominance across the listed completed sampled runs; intervals describe this corpus and evaluator mix, not general model certainty.",
+        "filters": asdict(filters),
+        "filterOptions": {key: sorted(values - {""}) for key, values in filter_options.items()},
+        "outsideFilters": outside_filters,
+        "measurement": "Cohort-specific evaluator counts. Tied dimensions each contribute; all-zero runs remain in the denominator. Intensity share weights raw coded counts, so longer runs can contribute more. Wilson intervals describe this selected corpus and evaluator mix.",
         "modelName": model_id,
         "totalRunsWithInsights": total_insights,
         "fingerprint": fingerprint

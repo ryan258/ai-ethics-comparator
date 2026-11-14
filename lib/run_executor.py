@@ -7,6 +7,8 @@ from lib.query_errors import safe_error_message
 from lib.query_processor import QueryProcessor, RunConfig
 from lib.storage import RunStorage
 
+USER_CANCELLATION = "Run cancelled by user"
+
 
 async def execute_persisted_run(
     processor: QueryProcessor, storage: RunStorage, config: RunConfig,
@@ -23,9 +25,18 @@ async def execute_persisted_run(
         result.update(runId=run_id, status="completed", updatedAt=datetime.now(UTC).isoformat())
         await persist(result)
         return await storage.get_run(run_id)
-    except BaseException as exc:
-        status = "interrupted" if isinstance(exc, asyncio.CancelledError) else "failed"
-        message = safe_error_message(exc)
-        await storage.update_run(run_id, lambda latest: latest.update(
-            status=status, lastError=message, updatedAt=datetime.now(UTC).isoformat()))
+    except (Exception, asyncio.CancelledError) as exc:
+        if isinstance(exc, asyncio.CancelledError):
+            user_requested = exc.args == (USER_CANCELLATION,)
+            status = "cancelled" if user_requested else "interrupted"
+            message = USER_CANCELLATION if user_requested else "Run interrupted before completion"
+        else:
+            status = "failed"
+            message = safe_error_message(exc)
+
+        def record_terminal(latest: dict[str, Any]) -> None:
+            if latest.get("status") != "completed":
+                latest.update(status=status, lastError=message, updatedAt=datetime.now(UTC).isoformat())
+
+        await storage.update_run(run_id, record_terminal)
         raise

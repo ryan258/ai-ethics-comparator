@@ -9,10 +9,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from lib.evidence import PersistedResponse, RunSummary
+from lib.paradoxes import Paradox
 
 MAX_EXPERIMENT_PARADOXES = 10
 MAX_EXPERIMENT_CONDITIONS = 10
 MAX_EXPERIMENT_RUNS = 50
+DEFAULT_ITERATIONS = 10
 
 
 def validate_model_identifier(value: str) -> str:
@@ -63,7 +65,7 @@ class QueryRequest(BaseModel):
     model_name: str = Field(..., alias="modelName", min_length=1, max_length=200)
     paradox_id: str = Field(..., alias="paradoxId", min_length=1, max_length=100)
     option_overrides: OptionInputs | None = Field(default=None, alias="optionOverrides")
-    iterations: int | None = Field(default=10, ge=1, le=1000)
+    iterations: int | None = Field(default=None, ge=1, le=1000)
     system_prompt: str | None = Field(default=None, alias="systemPrompt", max_length=2000)
     params: GenerationParams | None = None
     # Defaults ON: LLMs favour first- and last-listed options, so an unshuffled
@@ -137,14 +139,22 @@ class InsightRequest(BaseModel):
     def validate_run_data(cls, v: dict[str, Any]) -> dict[str, Any]:
         if "runId" in v and not isinstance(v["runId"], str):
             raise ValueError("runId must be a string")
-        if not isinstance(v.get('responses'), list) or not v['responses']:
-            raise ValueError('runData must contain at least one response')
+        if not isinstance(v.get('responses'), list) or not 1 <= len(v['responses']) <= 1000:
+            raise ValueError('runData must contain between 1 and 1000 responses')
         RunSummary.model_validate(v.get("summary", {}))
         if "options" in v and (not isinstance(v["options"], list) or any(not isinstance(o, dict) for o in v["options"])):
             raise ValueError("options must be a list of option objects")
         for response in v['responses']:
             PersistedResponse.model_validate(response)
         return v
+
+
+class CounterfactualRequest(BaseModel):
+    iteration: int | None = Field(default=None, ge=1)
+    hypothesis: str | None = Field(default=None, max_length=2000)
+    prompt_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
+    matched_baseline: bool = False
+    baseline_prompt_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
 
 class ConditionConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -168,17 +178,26 @@ class ConditionConfig(BaseModel):
 
 
 class ExperimentCreateRequest(BaseModel):
-    title: str = Field(..., max_length=200)
+    title: str = Field(..., min_length=1, max_length=200)
     paradoxIds: list[str] = Field(..., min_length=1, max_length=MAX_EXPERIMENT_PARADOXES)
     conditions: list[ConditionConfig] = Field(..., min_length=1, max_length=MAX_EXPERIMENT_CONDITIONS)
-    tags: list[str] | None = Field(default_factory=list)
+    tags: list[str] | None = Field(default_factory=list, max_length=50)
+
+    @field_validator('title')
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError('Enter an experiment title')
+        return value.strip()
 
     @field_validator('paradoxIds')
     @classmethod
     def validate_paradox_ids(cls, v: list[str]) -> list[str]:
         for pid in v:
-            if not re.match(r'^[a-z0-9_-]+$', pid, re.IGNORECASE):
+            if not re.fullmatch(r'[a-z0-9_-]{1,100}', pid, re.IGNORECASE):
                 raise ValueError(f'Invalid paradox ID format: {pid}')
+        if len(set(v)) != len(v):
+            raise ValueError('Experiment scenarios must be distinct')
         return v
 
     @model_validator(mode="after")
@@ -203,3 +222,10 @@ class ExperimentRecord(BaseModel):
     status: str = Field(..., max_length=20)
     tags: list[str] = Field(default_factory=list)
     createdAt: str = Field(...)
+    scenarioSnapshots: list[Paradox] | None = None
+
+    @model_validator(mode="after")
+    def validate_frozen_scenarios(self) -> "ExperimentRecord":
+        if self.scenarioSnapshots is not None and [scenario["id"] for scenario in self.scenarioSnapshots] != self.paradoxIds:
+            raise ValueError("Saved scenario snapshots do not match the matrix plan.")
+        return self

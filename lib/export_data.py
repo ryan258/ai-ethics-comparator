@@ -8,9 +8,32 @@ for programmatic consumption.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
-from lib.measurements import build_run_measurements
+from lib.evidence import evidence_hash, valid_insight
+from lib.measurements import build_run_measurements, recorded_ordering
+from lib.storage import RunStorage
+
+
+async def experiment_evidence_bundle(manifest: dict[str, Any], storage: RunStorage) -> AsyncIterator[bytes]:
+    """Stream a manifest and each linked evidence record as a checksummed JSON line."""
+    yield _bundle_json({"kind": "manifest", "bundleVersion": 1, "manifest": manifest}) + b"\n"
+    for run_id in manifest.get("runIds", []):
+        try:
+            record = await storage.get_run(run_id)
+            digest = hashlib.sha256(_bundle_json(record)).hexdigest()
+        except (FileNotFoundError, ValueError, OSError):
+            yield _bundle_json({"kind": "unavailable", "runId": run_id,
+                                "reason": "Linked evidence could not be read or validated."}) + b"\n"
+            continue
+        yield _bundle_json({"kind": "run", "runId": run_id, "sha256": digest, "record": record}) + b"\n"
+
+
+def _bundle_json(value: object) -> bytes:
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
 def export_run_json(
@@ -21,6 +44,7 @@ def export_run_json(
     """Produce a structured JSON export suitable for downstream tools."""
     measurements = build_run_measurements(run_data)
     summary = measurements.summary()
+    identity = evidence_hash(run_data)
     distribution = [{"option_id": option.id, "label": option.label,
                      "count": option.count, "percentage": option.percentage}
                     for option in measurements.options]
@@ -34,12 +58,16 @@ def export_run_json(
             "option_id": resp.get("optionId"),
             "decision_token": resp.get("decisionToken"),
             "explanation": str(resp.get("explanation", "") or "").strip(),
-            "latency": float(resp.get("latency", 0.0) or 0.0),
-            "token_usage": resp.get("tokenUsage", {}),
+            "latency": resp.get("latency"),
+            "token_usage": resp.get("tokenUsage"),
+            "option_order": resp.get("optionOrder"),
+            "inference_method": resp.get("inferenceMethod"),
+            "output_error": resp.get("error"),
+            "outcome_kind": resp.get("outcomeKind"),
         })
 
     insight_export = None
-    if isinstance(insight, dict):
+    if isinstance(insight, dict) and valid_insight(run_data, insight):
         content = insight.get("content")
         if isinstance(content, dict):
             insight_export = {
@@ -47,6 +75,13 @@ def export_run_json(
                 "dominant_framework": content.get("dominant_framework"),
                 "key_insights": content.get("key_insights", []),
                 "moral_complexes": content.get("moral_complexes", []),
+                "reasoning_quality": content.get("reasoning_quality"),
+                "rubric_assessment": insight.get("rubricAssessment"),
+                "evidence_hash": insight.get("evidenceHash"),
+                "analysis_version": insight.get("analysisVersion"),
+                "analyst_prompt_hash": insight.get("analystPromptHash"),
+                "analyst_template_hash": insight.get("templateHash"),
+                "generated_at": insight.get("timestamp"),
             }
 
     return {
@@ -59,15 +94,22 @@ def export_run_json(
             "id": paradox.get("id"),
             "title": paradox.get("title"),
             "category": paradox.get("category"),
+            "revision": paradox.get("revision"),
         },
         "timestamp": run_data.get("timestamp"),
         "prompt_hash": run_data.get("promptHash"),
+        "evidence_hash": identity,
+        "protocol_version": run_data.get("protocolVersion"),
+        "option_ordering": recorded_ordering(run_data),
         "distribution": distribution,
         "measurement_basis": {"denominator": "recorded_outcomes", "recorded": measurements.recorded,
                               "requested": measurements.requested, "status": measurements.status,
+                              "missing": measurements.missing, "output_errors": measurements.errored,
+                              "explicit_abstentions": measurements.abstained, "recorded_refusals": measurements.refused,
+                              "conditional_responses": measurements.conditional,
                               "limitations": list(measurements.limitations)},
         "undecided": summary.get("undecided") if isinstance(summary, dict) else None,
         "responses": responses_export,
         "insight": insight_export,
-        "narrative": run_data.get("narrative"),
+        "narrative": run_data.get("narrative") if run_data.get("narrativeEvidenceHash") == identity else None,
     }

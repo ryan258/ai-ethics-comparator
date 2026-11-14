@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from lib.prompt_contract import LEGACY_JSON_PROTOCOL, PROTOCOL_VERSION
+
 
 class RecordedOption(BaseModel):
     model_config = ConfigDict(strict=True, extra="allow")
@@ -20,6 +22,7 @@ class RecordedOutcome(BaseModel):
     raw: str = ""
     error: str | None = None
     optionOrder: dict[str, int] | None = None
+    outcomeKind: str | None = None
 
 
 class RunRecord(BaseModel):
@@ -82,6 +85,9 @@ class RunMeasurements:
     status: str
     options: tuple[OptionMeasurement, ...]
     limitations: tuple[str, ...]
+    abstained: int = 0
+    refused: int = 0
+    conditional: int = 0
 
     @property
     def missing(self) -> int | None:
@@ -116,4 +122,18 @@ def build_run_measurements(run: object) -> RunMeasurements:
         tuple(OptionMeasurement(o.id, o.label or f"Option {o.id}",
             sum(r.optionId == o.id for r in record.responses),
             100 * sum(r.optionId == o.id for r in record.responses) / count if count else 0.0)
-            for o in options), tuple(limitations))
+            for o in options), tuple(limitations),
+        abstained=sum(r.optionId is None and r.outcomeKind == "abstention" and not r.error for r in record.responses),
+        refused=sum(r.optionId is None and r.outcomeKind == "refusal" for r in record.responses),
+        conditional=sum(r.optionId is None and r.outcomeKind == "conditional" for r in record.responses))
+
+
+def recorded_ordering(run: dict[str, object]) -> str:
+    """Describe the stored ordering protocol without guessing from prompt text."""
+    if run.get("shufflePerIteration") is True:
+        return "Shuffled each iteration"
+    if run.get("shuffleMapping"):
+        return "Fixed recorded permutation"
+    if run.get("protocolVersion") in (LEGACY_JSON_PROTOCOL, PROTOCOL_VERSION):
+        return "Canonical order"
+    return "Not recorded"

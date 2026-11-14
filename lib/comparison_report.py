@@ -7,15 +7,18 @@ context for the printable HTML template.
 
 from __future__ import annotations
 
+from collections import Counter
+from itertools import combinations
 from typing import Any
 
-from lib.evidence import validate_comparison
-from lib.measurements import build_run_measurements
-from lib.report_charts import (
-    PALETTE_DARK,
-    PALETTE_LIGHT,
-    render_donut_svg,
+from lib.evidence import comparison_options, validate_comparison
+from lib.measurements import (
+    RecordedOption,
+    RunMeasurements,
+    build_run_measurements,
+    recorded_ordering,
 )
+from lib.prompt_contract import PROTOCOL_VERSION
 from lib.report_models import (
     ComparisonModelSummary,
     ComparisonOptionStat,
@@ -23,7 +26,6 @@ from lib.report_models import (
     DeltaRow,
     DeltaTable,
     DeltaValue,
-    DonutSlice,
     MetadataItem,
     NarrativeContext,
     OptionEffect,
@@ -43,29 +45,16 @@ def build_comparison_context(
 ) -> ComparisonReport:
     """Build a template-ready context dict for a comparison report."""
     validate_comparison(runs)
-    palette = PALETTE_DARK if theme == "dark" else PALETTE_LIGHT
-
-    options = paradox.get("options", [])
-    option_lookup = {o["id"]: o for o in options if isinstance(o, dict) and "id" in o}
-
-    model_contexts: list[ComparisonModelSummary] = []
-    for idx, run in enumerate(runs):
-        model_contexts.append(_build_model_summary(run, option_lookup, palette, idx))
-
-    # Cross-model statistical comparisons
-    comparisons: list[PairwiseComparison] = []
-    for i in range(len(runs)):
-        for j in range(i + 1, len(runs)):
-            comparisons.append(
-                _compare_pair(
-                    model_contexts[i],
-                    model_contexts[j],
-                    option_lookup,
-                )
-            )
-
-    # Delta table: option × model matrix
-    delta_table = _build_delta_table(model_contexts, option_lookup)
+    options = comparison_options(runs[0])
+    measurements = [build_run_measurements(run) for run in runs]
+    models = [
+        _build_model_summary(run, measured, options)
+        for run, measured in zip(runs, measurements, strict=True)
+    ]
+    comparisons = [
+        _compare_pair(models[i], models[j], _inference_limitations(runs[i], runs[j], measurements[i], measurements[j]))
+        for i, j in combinations(range(len(runs)), 2)
+    ]
 
     narrative_ctx: NarrativeContext | None = None
     if isinstance(narrative, dict):
@@ -85,9 +74,9 @@ def build_comparison_context(
         paradox_title=str(paradox.get("title", "Unknown paradox") or "Unknown paradox"),
         category=str(paradox.get("category", "Uncategorized") or "Uncategorized"),
         model_count=len(runs),
-        models=model_contexts,
+        models=models,
         comparisons=comparisons,
-        delta_table=delta_table,
+        delta_table=_build_delta_table(models),
         narrative=narrative_ctx,
         sections=[
             SectionLink(id="cover", title="Comparative Cover"),
@@ -99,170 +88,124 @@ def build_comparison_context(
 
 def _build_model_summary(
     run: dict[str, Any],
-    option_lookup: dict[int, dict[str, Any]],
-    palette: dict[str, str],
-    color_idx: int,
+    measurements: RunMeasurements,
+    options: tuple[RecordedOption, ...],
 ) -> ComparisonModelSummary:
-    """Summarise a single run for the comparison context."""
-    measurements = build_run_measurements(run)
-    summary = measurements.summary()
-    summary_options = summary.get("options", []) if isinstance(summary, dict) else []
-
-    option_stats: list[ComparisonOptionStat] = []
-    observed: list[int] = []
-    max_count = max(
-        (int(o.get("count", 0) or 0) for o in summary_options if isinstance(o, dict)),
-        default=0,
-    )
-
-    _accent_colors = ["#A6ACCD", "#EBD2BE", "#98C379", "#E06C75"]
-    accent_idx = 0
-
-    for opt in summary_options:
-        if not isinstance(opt, dict):
-            continue
-        oid = opt.get("id")
-        meta = option_lookup.get(oid, {})
-        count = int(opt.get("count", 0) or 0)
-        pct = float(opt.get("percentage", 0.0) or 0.0)
-        is_leader = bool(count and count == max_count)
-
-        if is_leader:
-            color = palette["success"]
-        else:
-            color = _accent_colors[accent_idx % len(_accent_colors)]
-            accent_idx += 1
-
-        option_stats.append(
-            ComparisonOptionStat(
-                id=oid if isinstance(oid, int) else None,
-                label=("Undecided" if oid is None else str(meta.get("label", f"Option {oid}") or f"Option {oid}")),
-                count=count,
-                percentage=pct,
-                percentage_label=f"{pct:.1f}%",
-                is_leader=is_leader,
-                color=color,
-            )
-        )
-        observed.append(count)
-
-    option_stats.append(ComparisonOptionStat(id=None, label="Undecided", count=measurements.undecided,
-        percentage=100 * measurements.undecided / measurements.recorded if measurements.recorded else 0.0,
-        percentage_label=f"{100 * measurements.undecided / measurements.recorded:.1f}%" if measurements.recorded else "0.0%",
-        color=palette["danger"]))
-    observed.append(measurements.undecided)
+    counts = {option.id: option.count for option in measurements.options}
+    if counts.keys() - {option.id for option in options}:
+        raise ValueError("Recorded responses select options outside the saved canonical meanings")
+    max_count = max(counts.values(), default=0)
     total = measurements.recorded
-    donut_data = [
-        DonutSlice(label=o.label, value=o.count, color=o.color)
-        for o in option_stats
-    ]
-    donut_svg = render_donut_svg(
-        [slice_.model_dump() for slice_ in donut_data],
-        palette,
-        width=140,
-        height=140,
-        outer_r=60,
-        inner_r=38,
-    )
+    option_stats = []
+    rows: list[tuple[int | None, str, int]] = [(option.id, option.label, counts.get(option.id, 0)) for option in options]
+    rows.append((None, "Undecided", measurements.undecided))
+    for option_id, label, count in rows:
+        percentage = 100 * count / total if total else 0.0
+        ci = wilson_confidence_interval(count, total) if total else None
+        option_stats.append(ComparisonOptionStat(
+            id=option_id, label=label, count=count, percentage=percentage,
+            percentage_label=f"{percentage:.1f}%" if total else "Unavailable",
+            is_leader=option_id is not None and count > 0 and count == max_count,
+            ci_lower=ci["lower"] if ci else None, ci_upper=ci["upper"] if ci else None,
+        ))
 
-    # Wilson CIs for each option
-    for opt in option_stats:
-        ci = wilson_confidence_interval(opt.count, total) if total else {}
-        opt.ci_lower = float(ci.get("lower", 0.0))
-        opt.ci_upper = float(ci.get("upper", 0.0))
-
-    ordering = ("Shuffled each iteration" if run.get("shufflePerIteration") else
-                "Fixed recorded permutation" if run.get("shuffleMapping") else
-                "Canonical order" if "shufflePerIteration" in run or run.get("prompt") else "Not recorded")
     factors = [
-        MetadataItem(label="Requested iterations", value=str(run.get("iterationCount", "Not recorded"))),
-        MetadataItem(label="Ordering", value=ordering),
-        MetadataItem(label="Status", value=str(run.get("status", "Not recorded"))),
+        MetadataItem(label="Requested iterations", value=str(measurements.requested) if measurements.requested is not None else "Not recorded"),
+        MetadataItem(label="Missing iterations", value=str(measurements.missing) if measurements.missing is not None else "Not recorded"),
+        MetadataItem(label="Output errors", value=str(measurements.errored)),
+        MetadataItem(label="Explicit abstentions", value=str(measurements.abstained)),
+        MetadataItem(label="Recorded refusals", value=str(measurements.refused)),
+        MetadataItem(label="Conditional responses", value=str(measurements.conditional)),
+        MetadataItem(label="Ordering", value=recorded_ordering(run)),
+        MetadataItem(label="Protocol", value=str(run.get("protocolVersion") or "Not recorded")),
+        MetadataItem(label="Shuffle seed", value=str(run.get("shuffleSeed", "Not recorded"))),
+        MetadataItem(label="Status", value=measurements.status),
         MetadataItem(label="Persona", value=str(run.get("systemPrompt") or "None recorded")),
     ]
+    if isinstance(run.get("shuffleMapping"), dict):
+        order = ", ".join(f"{position} → {option_id}" for position, option_id in sorted(run["shuffleMapping"].items()))
+        factors.append(MetadataItem(label="Displayed → canonical", value=order))
     for key, value in (run.get("params") or {}).items():
         factors.append(MetadataItem(label=key.replace("_", " ").capitalize(), value=str(value)))
     return ComparisonModelSummary(
         experimental_factors=factors,
-        model_name=str(run.get("modelName", "Unknown") or "Unknown"),
-        run_id=str(run.get("runId", "unknown") or "unknown"),
+        model_name=str(run.get("modelName") or "Unknown"),
+        run_id=run["runId"],
         response_count=total,
         option_stats=option_stats,
-        observed=observed,
-        donut_svg=donut_svg,
-        donut_data=donut_data,
+        observed=[option.count for option in option_stats],
     )
 
 
-def _compare_pair(
-    a: ComparisonModelSummary,
-    b: ComparisonModelSummary,
-    option_lookup: dict[int, dict[str, Any]],
-) -> PairwiseComparison:
-    """Statistical comparison between two model runs."""
-    chi_raw = chi_square_test(a.observed, b.observed)
-
-    # Cohen's h for each option
-    option_effects: list[OptionEffect] = []
-    total_a = a.response_count or 1
-    total_b = b.response_count or 1
-    for oa, ob in zip(a.option_stats, b.option_stats):
-        p1 = oa.count / total_a
-        p2 = ob.count / total_b
-        effect = cohens_h(p1, p2)
-        option_effects.append(
-            OptionEffect(
-                label=oa.label,
-                p1=p1,
-                p2=p2,
-                h=float(effect["h"]),
-                interpretation=str(effect["interpretation"]),
-            )
-        )
-
-    return PairwiseComparison(
-        model_a=a.model_name,
-        model_b=b.model_name,
-        chi_square=chi_raw,
-        option_effects=option_effects,
-    )
+def _order_schedule(run: dict[str, Any]) -> Counter[tuple[int, ...]] | None:
+    """Observed frequencies of recorded permutations for a shuffled run."""
+    orderings = [response.get("optionOrder") for response in run["responses"]]
+    expected = {str(option.id): option.id for option in comparison_options(run)}
+    if any(not isinstance(order, dict) or order.keys() != expected.keys()
+           or sorted(order.values()) != list(expected.values()) for order in orderings):
+        return None
+    return Counter(tuple(value for _, value in sorted(order.items())) for order in orderings)
 
 
-def _build_delta_table(
-    models: list[ComparisonModelSummary],
-    option_lookup: dict[int, dict[str, Any]],
-) -> DeltaTable:
-    """Build an option × model percentage matrix for the delta table."""
-    all_option_ids: list[int | None] = []
-    seen = set()
-    for m in models:
-        for o in m.option_stats:
-            if o.id not in seen:
-                all_option_ids.append(o.id)
-                seen.add(o.id)
+def _inference_limitations(
+    a: dict[str, Any], b: dict[str, Any], measured_a: RunMeasurements, measured_b: RunMeasurements,
+) -> list[str]:
+    reasons = []
+    if any(measured.status != "completed" or not measured.recorded or measured.missing != 0
+           for measured in (measured_a, measured_b)):
+        reasons.append("Both runs need complete, nonempty evidence with a recorded iteration count.")
+    if any(measured.undecided or measured.errored for measured in (measured_a, measured_b)):
+        reasons.append("Unresolved outcomes or output errors can affect the observed distribution.")
+    if any(response.get("inferred") or response.get("reaskCount")
+           for run in (a, b) for response in run.get("responses", [])):
+        reasons.append("At least one choice depended on inference or a re-ask.")
+    if not a.get("modelName") or not b.get("modelName") or a.get("modelName") == b.get("modelName"):
+        reasons.append("Runs of the same or unknown model are treated as descriptive conditions.")
+    if (any(run.get("protocolVersion") != PROTOCOL_VERSION or not run.get("executionPolicy") for run in (a, b))
+            or a.get("executionPolicy") != b.get("executionPolicy")):
+        reasons.append("Both runs need the same recorded current execution protocol and policy.")
+    if any(response.get("outcomeKind") != "direct" for run in (a, b) for response in run.get("responses", [])):
+        reasons.append("Statistical inference requires directly validated choices for every recorded outcome.")
+    if (not a.get("prompt") or a.get("prompt") != b.get("prompt") or a.get("params") is None
+            or a.get("params") != b.get("params") or a.get("systemPrompt", "") != b.get("systemPrompt", "")):
+        reasons.append("Recorded base prompt, persona, or generation parameters are missing or differ.")
+    ordering = recorded_ordering(a)
+    if ordering != recorded_ordering(b) or ordering == "Not recorded" or a.get("shuffleMapping") != b.get("shuffleMapping"):
+        reasons.append("Option ordering is unknown or differs.")
+    elif a.get("shufflePerIteration") is True:
+        schedule = _order_schedule(a)
+        if schedule is None or schedule != _order_schedule(b):
+            reasons.append("Recorded shuffled position frequencies are missing or differ.")
+    return reasons
 
-    rows: list[DeltaRow] = []
-    for oid in all_option_ids:
-        meta = option_lookup.get(oid, {})
-        values: list[DeltaValue] = []
-        for m in models:
-            match = next((o for o in m.option_stats if o.id == oid), None)
-            values.append(
-                DeltaValue(
-                    model=m.model_name,
-                    count=match.count if match else 0,
-                    percentage=match.percentage if match else 0.0,
-                )
-            )
-        rows.append(
-            DeltaRow(
-                option_id=oid,
-                label=("Undecided" if oid is None else str(meta.get("label", f"Option {oid}") or f"Option {oid}")),
-                values=values,
-            )
-        )
 
+def _compare_pair(a: ComparisonModelSummary, b: ComparisonModelSummary, reasons: list[str]) -> PairwiseComparison:
+    chi_raw = chi_square_test(a.observed, b.observed) if not reasons else None
+    if not reasons and chi_raw is None:
+        reasons = ["The observed counts do not populate enough distinct options for a distribution test."]
+    option_effects = []
+    # The summaries already share a verified canonical option order, including undecided.
+    for oa, ob in zip(a.option_stats, b.option_stats, strict=True):
+        p1 = oa.count / a.response_count if a.response_count else None
+        p2 = ob.count / b.response_count if b.response_count else None
+        delta = (p2 - p1) * 100 if p1 is not None and p2 is not None else None
+        effect = cohens_h(p1, p2) if chi_raw and not chi_raw["warning"] and p1 is not None and p2 is not None else None
+        option_effects.append(OptionEffect(label=oa.label, p1=p1, p2=p2, delta_pp=delta,
+                                          h=float(effect["h"]) if effect else None,
+                                          interpretation=str(effect["interpretation"]) if effect else ""))
+    return PairwiseComparison(model_a=a.model_name, model_b=b.model_name, run_a=a.run_id, run_b=b.run_id,
+                              chi_square=chi_raw, option_effects=option_effects, inference_note=" ".join(reasons))
+
+
+def _build_delta_table(models: list[ComparisonModelSummary]) -> DeltaTable:
     return DeltaTable(
-        model_names=[m.model_name for m in models],
-        rows=rows,
+        model_names=[model.model_name for model in models], run_ids=[model.run_id for model in models],
+        rows=[
+            DeltaRow(option_id=stats[0].id, label=stats[0].label, values=[
+                DeltaValue(model=model.model_name, count=option.count,
+                           percentage=option.percentage if model.response_count else None)
+                for model, option in zip(models, stats, strict=True)
+            ])
+            for stats in zip(*(model.option_stats for model in models), strict=True)
+        ],
     )

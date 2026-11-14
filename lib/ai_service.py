@@ -19,6 +19,7 @@ from lib.query_errors import (
     ModelNotFoundError,
     ProviderRefusedError,
     ProviderTransientError,
+    ProviderUnavailableError,
     QueryTimeoutError,
     QuotaError,
     RateLimitError,
@@ -51,16 +52,18 @@ class AIService:
 
     def __init__(
         self,
-        api_key: str,
-        base_url: str,
+        api_key: str | None,
+        base_url: str | None,
         referer: str,
         app_name: str,
         max_retries: int = 2,
         retry_delay: int = 2,
         concurrency_limit: int = 2,
         request_timeout: float = 120.0,
+        *,
+        enabled: bool = True,
     ) -> None:
-        if not api_key:
+        if enabled and not api_key:
             raise ValueError("API key is required")
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
@@ -84,7 +87,7 @@ class AIService:
                 "HTTP-Referer": referer,
                 "X-Title": app_name
             }
-        )
+        ) if enabled else None
 
     def _backoff_delay(self, retry_count: int) -> float:
         """Exponential backoff with jitter so concurrent iterations do not retry in lockstep."""
@@ -198,7 +201,8 @@ class AIService:
 
     async def close(self) -> None:
         """Release the provider HTTP client's connection pool."""
-        await self.client.close()
+        if self.client is not None:
+            await self.client.close()
 
     async def get_model_response(
         self,
@@ -223,6 +227,8 @@ class AIService:
         Returns:
             Tuple of (Model response text, Usage dictionary)
         """
+        if self.client is None:
+            raise ProviderUnavailableError("Offline review mode")
         try:
             async with asyncio.timeout(self.request_timeout):
                 async with self.semaphore:
@@ -237,6 +243,8 @@ class AIService:
         response_schema: StructuredOutputSchema | None = None,
     ) -> tuple[str, dict[str, Any]]:
         # Any is confined to the provider SDK/JSON boundary and its optional metadata.
+        if self.client is None:
+            raise ProviderUnavailableError("Offline review mode")
         if params is None:
             params = {}
 
@@ -300,13 +308,17 @@ class AIService:
             response_text = self._extract_response_text(response)
             if response_text:
                 usage = getattr(response, "usage", None)
+                first_choice = response.choices[0]
+                message = getattr(first_choice, "message", None)
                 usage_dict = {
                     "prompt_tokens": (getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
                     "completion_tokens": (getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
                     "usage_known": usage is not None,
                     "provider_response_id": getattr(response, "id", None),
                     "provider_model": getattr(response, "model", None),
-                    "finish_reason": getattr(response.choices[0], "finish_reason", None),
+                    "finish_reason": getattr(first_choice, "finish_reason", None),
+                    "provider_refusal": bool(getattr(message, "refusal", None)),
+                    "structured_output": "response_format" in request_params,
                     "transport_retries": retry_count,
                 }
                 return response_text, usage_dict

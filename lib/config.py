@@ -7,8 +7,11 @@ import json
 import os
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from lib.validation import validate_model_identifier
 
 # Strict Candlelight Palette (Reference)
 # Background: #121212
@@ -18,6 +21,11 @@ from pydantic import BaseModel, Field, ValidationError
 class ModelConfig(BaseModel):
     id: str
     name: str
+
+    @field_validator("id")
+    @classmethod
+    def valid_model_id(cls, value: str) -> str:
+        return validate_model_identifier(value)
 
 
 def _normalize_model_entries(entries: object, source_name: str) -> list[ModelConfig]:
@@ -128,14 +136,35 @@ class AppConfig(BaseModel):
     REPORT_THEME: Literal["dark", "light"] = Field(
         default_factory=lambda: _env_choice("REPORT_THEME", "dark", {"dark", "light"})
     )
+    OFFLINE_REVIEW: bool = Field(default_factory=lambda: _env_bool("OFFLINE_REVIEW", False))
+    APP_DATA_DIR: Path | None = Field(default_factory=lambda: Path(value).expanduser() if (value := os.getenv("APP_DATA_DIR")) else None)
     
     # Limits
-    MAX_ITERATIONS: int = Field(default_factory=lambda: _env_int("MAX_ITERATIONS", 50, minimum=1))
+    MAX_ITERATIONS: int = Field(default_factory=lambda: _env_int("MAX_ITERATIONS", 50, minimum=1), le=1000, ge=1, validate_default=True)
+    MAX_EXPERIMENT_PROVIDER_REQUESTS: int = Field(
+        default_factory=lambda: _env_int("MAX_EXPERIMENT_PROVIDER_REQUESTS", 5000, minimum=1), ge=1,
+    )
 
     # URLs (required - no hardcoded defaults)
     APP_HOST: str = Field(default_factory=lambda: os.getenv("APP_HOST", "127.0.0.1"))
-    APP_BASE_URL: str | None = Field(default_factory=lambda: os.getenv("APP_BASE_URL"))
-    OPENROUTER_BASE_URL: str | None = Field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL"))
+    APP_BASE_URL: str | None = Field(default_factory=lambda: os.getenv("APP_BASE_URL"), validate_default=True)
+    OPENROUTER_BASE_URL: str | None = Field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL"), validate_default=True)
+
+    @field_validator("APP_BASE_URL", "OPENROUTER_BASE_URL", mode="before")
+    @classmethod
+    def valid_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("Use an absolute HTTP(S) URL.")
+        if not value.strip():
+            return None
+        parsed = urlsplit(value.strip())
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.query or parsed.fragment):
+            raise ValueError("Use an absolute HTTP(S) URL without credentials, a query, or a fragment.")
+        _ = parsed.port
+        return value.strip().rstrip("/")
 
     # Secrets
     OPENROUTER_API_KEY: str | None = Field(default_factory=lambda: os.getenv("OPENROUTER_API_KEY"))
@@ -162,12 +191,17 @@ class AppConfig(BaseModel):
     
     # Models (Loaded from env JSON or file)
     AVAILABLE_MODELS: list[ModelConfig] = Field(default_factory=list)
-    ANALYST_MODEL: str | None = Field(default_factory=lambda: os.getenv("ANALYST_MODEL"))
-    DEFAULT_MODEL: str | None = Field(default_factory=lambda: os.getenv("DEFAULT_MODEL"))
+    ANALYST_MODEL: str | None = Field(default_factory=lambda: os.getenv("ANALYST_MODEL"), validate_default=True)
+    DEFAULT_MODEL: str | None = Field(default_factory=lambda: os.getenv("DEFAULT_MODEL"), validate_default=True)
+
+    @field_validator("ANALYST_MODEL", "DEFAULT_MODEL")
+    @classmethod
+    def valid_optional_model(cls, value: str | None) -> str | None:
+        return validate_model_identifier(value) if value else None
 
     @property
     def results_path(self) -> Path:
-        return Path(__file__).parent.parent / "results"
+        return (self.APP_DATA_DIR or Path(__file__).parent.parent) / "results"
 
     @classmethod
     def load(cls) -> "AppConfig":

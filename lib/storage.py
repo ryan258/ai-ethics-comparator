@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.measurements import RunRecord
+from lib.validation import ExperimentRecord
 
 STRICT_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+-\d{3,}$")
 LEGACY_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
@@ -27,15 +29,51 @@ MAX_METADATA_CACHE_ENTRIES = 5000
 logger = logging.getLogger(__name__)
 
 
+def _guard_data_path(path: Path) -> None:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError("Symbolic links are not supported in data records")
+
+
+def _read_json(path: Path) -> object:
+    _guard_data_path(path)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if os.open in os.supports_dir_fd:
+        directory = os.open(path.parent, flags | os.O_DIRECTORY)
+        try:
+            descriptor = os.open(path.name, flags, dir_fd=directory)
+        finally:
+            os.close(directory)
+    else:
+        descriptor = os.open(path, flags)
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise ValueError("Data record is not a regular file")
+    with os.fdopen(descriptor, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+async def _finish_write[WriteResult](writing: asyncio.Future[WriteResult]) -> WriteResult:
+    """Hold the storage lock until the disk write ends, even on cancellation."""
+    cancelled = False
+    while not writing.done():
+        try:
+            await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            cancelled = True
+    result = writing.result()
+    if cancelled:
+        raise asyncio.CancelledError
+    return result
+
+
 class RunStorage:
     """Storage manager for experimental runs"""
 
     def __init__(self, results_root: str) -> None:
         self.results_root = Path(results_root)
         self._write_lock = asyncio.Lock()
-        # path -> (mtime_ns, size, metadata|None). Invalidated by any write,
-        # since a rewritten file changes mtime/size. Bounded to MAX_METADATA_CACHE_ENTRIES.
-        self._metadata_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
+        # Atomic replacement changes inode even if the timestamp and size match.
+        self._metadata_cache: dict[str, tuple[tuple[int, int, int, int], dict[str, Any] | None]] = {}
 
     def _cached_metadata(
         self,
@@ -50,16 +88,17 @@ class RunStorage:
             return None
 
         key = str(path)
+        identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
         cached = self._metadata_cache.get(key)
-        if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
-            return cached[2]
+        if cached is not None and cached[0] == identity:
+            return cached[1]
 
         metadata = loader()
         if len(self._metadata_cache) >= MAX_METADATA_CACHE_ENTRIES:
             excess = len(self._metadata_cache) - MAX_METADATA_CACHE_ENTRIES + 1
             for k in list(self._metadata_cache.keys())[:excess]:
                 self._metadata_cache.pop(k, None)
-        self._metadata_cache[key] = (stat.st_mtime_ns, stat.st_size, metadata)
+        self._metadata_cache[key] = (identity, metadata)
         return metadata
 
     @staticmethod
@@ -73,9 +112,8 @@ class RunStorage:
         if self.results_root.exists():
             pattern = re.compile(rf'^{re.escape(base)}-(\d{{3,}})$')
             for entry in self.results_root.iterdir():
-                if entry.suffix != ".json":
-                    continue
-                match = pattern.match(entry.stem)
+                name = entry.stem if entry.suffix == ".json" else entry.name
+                match = pattern.fullmatch(name)
                 if match:
                     numbers.append(int(match.group(1)))
         next_number = max(numbers) + 1 if numbers else 1
@@ -86,80 +124,70 @@ class RunStorage:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, lambda: self.results_root.mkdir(parents=True, exist_ok=True))
 
+    def _run_paths(self) -> dict[str, Path]:
+        if not self.results_root.exists():
+            return {}
+        paths: dict[str, Path] = {}
+        for entry in self.results_root.iterdir():
+            if entry.suffix == ".json":
+                run_id, path = entry.stem, entry
+            elif entry.is_symlink() or entry.is_dir():
+                run_id, path = entry.name, entry / "run.json"
+                if not (entry.is_symlink() or path.is_symlink() or path.exists()):
+                    continue
+            else:
+                continue
+            if (STRICT_RUN_ID_PATTERN.fullmatch(run_id) or LEGACY_RUN_ID_PATTERN.fullmatch(run_id)) and (
+                run_id not in paths or path == entry
+            ):
+                paths[run_id] = path
+        return paths
 
+    @staticmethod
+    def _validate_record(data: object, run_id: str) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            raise ValueError(f"Invalid stored record {run_id}; original file preserved.")
+        embedded_id = data.get("runId")
+        if embedded_id is not None and embedded_id != run_id:
+            raise ValueError(f"Stored run ID does not match {run_id}; original file preserved.")
+        record = {**data, "runId": run_id}
+        try:
+            RunRecord.model_validate(record)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"Invalid stored record {run_id}; original file preserved.") from exc
+        return record
 
     async def migrate_legacy_run_ids(self) -> dict[str, str]:
-        """
-        Migrate legacy run IDs to strict `<base>-NNN` format.
-
-        Returns:
-            Mapping of legacy_id -> strict_run_id for migrated records.
-        """
+        """Create recoverable strict copies while retaining each legacy original."""
         await self.ensure_results_dir()
-        loop = asyncio.get_running_loop()
+        async with self._write_lock:
+            return await _finish_write(asyncio.create_task(asyncio.to_thread(self._migrate_legacy_run_ids)))
 
-        def _migrate() -> dict[str, str]:
-            migrated: dict[str, str] = {}
-            if not self.results_root.exists():
-                return migrated
-
-            for entry in sorted(self.results_root.iterdir(), key=lambda p: p.name):
-                source_path: Path
-                source_id: str
-                source_data: dict[str, Any]
-
-                try:
-                    if entry.is_file() and entry.suffix == ".json":
-                        source_path = entry
-                        source_id = entry.stem
-                    elif entry.is_dir():
-                        candidate = entry / "run.json"
-                        if not candidate.exists():
-                            continue
-                        source_path = candidate
-                        source_id = entry.name
-                    else:
-                        continue
-
-                    if STRICT_RUN_ID_PATTERN.fullmatch(source_id):
-                        continue
-                    if not LEGACY_RUN_ID_PATTERN.fullmatch(source_id):
-                        continue
-
-                    with open(source_path, encoding="utf-8") as f:
-                        source_data = json.load(f)
-                    if not isinstance(source_data, dict):
-                        continue
-
-                    base = self._sanitize_base_name(source_id)
+    def _migrate_legacy_run_ids(self) -> dict[str, str]:
+        mapped: dict[str, str] = {}
+        aliases = self._legacy_aliases()
+        for source_id, source_path in sorted(self._run_paths().items()):
+            if STRICT_RUN_ID_PATTERN.fullmatch(source_id):
+                continue
+            if source_id in aliases:
+                if len(aliases[source_id]) == 1:
+                    mapped[source_id] = aliases[source_id][0]
+                continue
+            try:
+                original = self._validate_record(_read_json(source_path), source_id)
+                base = self._sanitize_base_name(source_id)
+                for _ in range(20):
                     strict_id = self._next_run_id(base)
-                    strict_path = self.results_root / f"{strict_id}.json"
-                    if strict_path.exists():
-                        continue
-
-                    source_data["runId"] = strict_id
-                    with open(strict_path, "w", encoding="utf-8") as f:
-                        json.dump(source_data, f, indent=2)
-
-                    # Clean up legacy source after successful migration
-                    try:
-                        if entry.is_file():
-                            entry.unlink()
-                        elif entry.is_dir():
-                            source_path.unlink()
-                            # Remove dir only if now empty
-                            if not any(entry.iterdir()):
-                                entry.rmdir()
-                    except OSError:
-                        pass  # Best-effort cleanup
-
-                    migrated[source_id] = strict_id
-                except Exception:  # noqa: S112 - best-effort scan: one unreadable run must not abort migration
-                    continue
-
-            return migrated
-
-        return await loop.run_in_executor(None, _migrate)
+                    path = self.results_root / f"{strict_id}.json"
+                    copy = {**original, "runId": strict_id, "legacyRunId": source_id}
+                    if self._atomic_write(path, copy, create_only=True):
+                        mapped[source_id] = strict_id
+                        break
+                else:
+                    raise ValueError("Unable to reserve a strict run ID")
+            except (OSError, ValueError, RecursionError):
+                logger.warning("Could not create a strict copy of %s; original preserved", source_id)
+        return mapped
 
     def _atomic_write(self, target_path: Path, data: dict[str, Any], create_only: bool = False) -> bool:
         """
@@ -171,9 +199,10 @@ class RunStorage:
 
         Returns True on success, False if create_only=True and the file exists.
         """
+        _guard_data_path(target_path)
         fd, tmp_path = tempfile.mkstemp(dir=str(self.results_root), suffix=".tmp")
         try:
-            with os.fdopen(fd, 'w') as f:
+            with os.fdopen(fd, 'w', encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
                 
             if create_only:
@@ -238,8 +267,8 @@ class RunStorage:
                 
                 target_data = run_data.copy()
                 target_data["runId"] = run_id
-                
-                if self._atomic_write(run_file, target_data, create_only=True):
+
+                if self._atomic_write(run_file, self._validate_record(target_data, run_id), create_only=True):
                     # Successfully written!
                     run_data["runId"] = run_id
                     return run_id
@@ -265,7 +294,7 @@ class RunStorage:
                 latest = await self.get_run(run_id)
             except FileNotFoundError:
                 latest = {}
-            for key in ("insights", "narrative", "narrativeEvidenceHash"):
+            for key in ("insights", "narrative", "narrativeEvidenceHash", "legacyRunId"):
                 if key in latest:
                     merged[key] = latest[key]
             # Concurrent iteration callbacks may arrive out of order.
@@ -296,193 +325,130 @@ class RunStorage:
         # Legacy folders are no longer supported for new writes (migration required)
         run_file = self.results_root / f"{run_id}.json"
 
-        def _write():
-            self._atomic_write(run_file, run_data, create_only=False)
+        def _write() -> None:
+            record = self._validate_record(run_data, run_id)
+            self._atomic_write(run_file, record)
 
-        writing = loop.run_in_executor(None, _write)
+        await _finish_write(loop.run_in_executor(None, _write))
+
+    @staticmethod
+    def _parse_timestamp(value: object) -> datetime:
+        # Invalid or unknown values sort after dated runs.
+        sentinel = datetime.min.replace(tzinfo=UTC)
+        if not isinstance(value, str) or not value:
+            return sentinel
         try:
-            await asyncio.shield(writing)
-        except asyncio.CancelledError:
-            await writing
-            raise
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return sentinel
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+    def _run_metadata(self, run_id: str, path: Path) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "runId": run_id,
+            "filePath": f"results/{path.relative_to(self.results_root).as_posix()}",
+            "status": "unknown",
+        }
+        try:
+            data = _read_json(path)
+        except (OSError, ValueError, RecursionError):
+            return {**result, "recoveryError": "Unable to read a regular JSON record at this path."}
+        if isinstance(data, dict):
+            result.update(
+                timestamp=data.get("timestamp"),
+                modelName=data.get("modelName", "Unknown"),
+                paradoxId=data.get("paradoxId", "Unknown"),
+                iterationCount=data.get("iterationCount", 0),
+            )
+        try:
+            record = self._validate_record(data, run_id)
+        except ValueError as exc:
+            return {**result, "recoveryError": str(exc)}
+        if not STRICT_RUN_ID_PATTERN.fullmatch(run_id):
+            return {**result, "recoveryError": "Create a strict-ID copy with the legacy recovery command."}
+        result.update(
+            experimentId=record.get("experimentId"),
+            status=record.get("status", "unknown"),
+            legacyRunId=record.get("legacyRunId"),
+        )
+        return result
+
+    def _list_run_metadata(self) -> list[dict[str, Any]]:
+        records = []
+        for run_id, path in self._run_paths().items():
+            if path.is_symlink() or path.parent.is_symlink():
+                metadata = self._run_metadata(run_id, path)
+            else:
+                metadata = self._cached_metadata(path, lambda: self._run_metadata(run_id, path))
+            if metadata:
+                records.append(metadata)
+        return records
+
+    def _legacy_aliases(self, records: list[dict[str, Any]] | None = None) -> dict[str, list[str]]:
+        aliases: dict[str, list[str]] = {}
+        for metadata in self._list_run_metadata() if records is None else records:
+            legacy_id = metadata.get("legacyRunId")
+            if isinstance(legacy_id, str) and LEGACY_RUN_ID_PATTERN.fullmatch(legacy_id) and (
+                not STRICT_RUN_ID_PATTERN.fullmatch(legacy_id)
+            ):
+                aliases.setdefault(legacy_id, []).append(metadata["runId"])
+        return aliases
 
     async def list_runs(self) -> list[dict[str, Any]]:
-        """
-        List all runs (metadata only) - Supports legacy folders and flat files
+        """List saved runs and degraded records without opening them in the UI."""
+        def _list() -> list[dict[str, Any]]:
+            records = self._list_run_metadata()
+            aliases = self._legacy_aliases(records)
+            visible = [record for record in records if len(aliases.get(record["runId"], [])) != 1]
+            return sorted(
+                visible,
+                key=lambda item: (self._parse_timestamp(item.get("timestamp")), item["runId"]),
+                reverse=True,
+            )
 
-        Returns:
-            Array of run metadata
-        """
-        loop = asyncio.get_running_loop()
-        
-        def _list():
-            if not self.results_root.exists():
-                return []
-
-            runs_by_id: dict[str, dict[str, Any]] = {}
-            for entry in self.results_root.iterdir():
-                try:
-                    if entry.is_dir():
-                        source = entry / "run.json"
-                        if not source.exists():
-                            continue
-                    elif entry.is_file() and entry.suffix == ".json":
-                        source = entry
-                    else:
-                        continue
-
-                    def _parse(source_path: Path = source, entry_name: str = entry.name):
-                        with open(source_path) as handle:
-                            data = json.load(handle)
-                        if not isinstance(data, dict):
-                            return None
-                        if "runId" not in data and "timestamp" not in data:
-                            return None
-                        run_id = data.get("runId", source_path.stem)
-                        if not isinstance(run_id, str) or not STRICT_RUN_ID_PATTERN.fullmatch(run_id):
-                            return None
-                        return {
-                            "runId": run_id,
-                            "timestamp": data.get("timestamp", ""),
-                            "modelName": data.get("modelName", "Unknown"),
-                            "paradoxId": data.get("paradoxId", "Unknown"),
-                            "experimentId": data.get("experimentId"),
-                            "iterationCount": data.get("iterationCount", 0),
-                            "status": data.get("status", "unknown"),
-                            "filePath": f"results/{entry_name}",
-                        }
-
-                    metadata = self._cached_metadata(source, _parse)
-                    if metadata:
-                        run_id = metadata["runId"]
-                        current = runs_by_id.get(run_id)
-                        if current is None:
-                            runs_by_id[run_id] = metadata
-                        else:
-                            # Prefer strict flat-file entry when duplicates are present.
-                            preferred_name = f"{run_id}.json"
-                            if entry.name == preferred_name:
-                                runs_by_id[run_id] = metadata
-
-                except Exception as e:
-                    # Log error but continue listing other files
-                    logger.error("Error reading run file %s: %s", entry, e)
-
-            # Helper for robust timestamp parsing
-            def parse_ts(ts: str | None) -> datetime:
-                # Sentinel: earliest possible time, strictly UTC-aware to match stored runs
-                sentinel = datetime.min.replace(tzinfo=UTC)
-                if not ts:
-                    return sentinel
-
-                # Handle 'Z' -> '+00:00'
-                ts_clean = ts.replace("Z", "+00:00")
-                try:
-                    dt = datetime.fromisoformat(ts_clean)
-                    # If naive, force to UTC
-                    if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=UTC)
-                    return dt
-                except ValueError:
-                    return sentinel
-
-            # Sort by timestamp, newest first
-            runs = list(runs_by_id.values())
-            runs.sort(key=lambda x: parse_ts(x.get("timestamp", "")), reverse=True)
-            return runs
-
-        return await loop.run_in_executor(None, _list)
+        return await asyncio.to_thread(_list)
 
     async def list_incomplete_runs(self) -> list[dict[str, Any]]:
-        """Return persisted runs that were left in a resumable state."""
-        loop = asyncio.get_running_loop()
+        """Return validated running snapshots for startup reconciliation."""
+        snapshots = []
+        for metadata in reversed(await self.list_runs()):
+            if metadata["status"] != "running":
+                continue
+            try:
+                snapshots.append(await self.get_run(metadata["runId"]))
+            except (OSError, ValueError):
+                logger.warning("Could not recover run %s; original preserved", metadata["runId"])
+        return snapshots
 
-        def _list_incomplete() -> list[dict[str, Any]]:
-            if not self.results_root.exists():
-                return []
-
-            resumable: list[dict[str, Any]] = []
-            for entry in sorted(self.results_root.iterdir(), key=lambda path: path.name):
-                if not entry.is_file() or entry.suffix != ".json":
-                    continue
-                try:
-                    with open(entry, encoding="utf-8") as f:
-                        run_data = json.load(f)
-                except Exception:  # noqa: S112 - best-effort scan: one unreadable run must not abort the listing
-                    continue
-
-                if not isinstance(run_data, dict):
-                    continue
-
-                run_id = run_data.get("runId")
-                if not isinstance(run_id, str) or not STRICT_RUN_ID_PATTERN.fullmatch(run_id):
-                    continue
-
-                if run_data.get("status") != "running":
-                    continue
-
-                try:
-                    record = RunRecord.model_validate(run_data)
-                except ValueError as exc:
-                    logger.error("Invalid stored run %s: %s", run_id, exc)
-                    continue
-                iteration_count = record.iterationCount or 0
-                completed_iterations = len(record.responses)
-                if iteration_count > 0 and completed_iterations < iteration_count:
-                    resumable.append(run_data)
-
-            resumable.sort(key=lambda item: str(item.get("timestamp", "")))
-            return resumable
-
-        return await loop.run_in_executor(None, _list_incomplete)
+    async def resolve_read_id(self, run_id: str) -> str:
+        """Resolve a strict ID or an unambiguous migrated legacy reference."""
+        if isinstance(run_id, str):
+            if STRICT_RUN_ID_PATTERN.fullmatch(run_id):
+                return run_id
+            if LEGACY_RUN_ID_PATTERN.fullmatch(run_id):
+                aliases = await asyncio.to_thread(self._legacy_aliases)
+                matches = aliases.get(run_id, [])
+                if len(matches) == 1:
+                    return matches[0]
+        raise ValueError("Invalid run_id")
 
     async def get_run(self, run_id: str) -> dict[str, Any]:
-        """
-        Get specific run by ID
+        """Read validated evidence without changing the original file."""
+        strict_id = await self.resolve_read_id(run_id)
 
-        Args:
-            run_id: Run identifier
+        def _read() -> dict[str, Any]:
+            flat = self.results_root / f"{strict_id}.json"
+            path = flat if flat.is_symlink() or flat.exists() else self.results_root / strict_id / "run.json"
+            _guard_data_path(path)
+            try:
+                data = _read_json(path)
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(f"Run {strict_id} not found") from exc
+            except (OSError, ValueError, RecursionError) as exc:
+                raise ValueError(f"Unable to read run {strict_id}; original file preserved.") from exc
+            return self._validate_record(data, strict_id)
 
-        Returns:
-            Complete run data
-        """
-        if not isinstance(run_id, str) or not STRICT_RUN_ID_PATTERN.fullmatch(run_id):
-            raise ValueError("Invalid run_id")
-        
-        try:
-            flat_path = (self.results_root / f"{run_id}.json").resolve()
-            legacy_path = (self.results_root / run_id / "run.json").resolve()
-            root_path = self.results_root.resolve()
-            if not flat_path.is_relative_to(root_path):
-                raise ValueError("Path traversal attempt")
-            if not legacy_path.is_relative_to(root_path):
-                raise ValueError("Path traversal attempt")
-        except Exception:
-            raise ValueError("Invalid run_id path")
-             
-        loop = asyncio.get_running_loop()
-        
-        def _read():
-            # Try flat file first
-            flat_path = self.results_root / f"{run_id}.json"
-            if flat_path.exists():
-                 with open(flat_path) as f:
-                    return json.load(f)
-            
-            # Fallback to legacy folder
-            legacy_path = self.results_root / run_id / "run.json"
-            if legacy_path.exists():
-                with open(legacy_path) as f:
-                    return json.load(f)
-                    
-            raise FileNotFoundError(f"Run {run_id} not found")
-
-        data = await loop.run_in_executor(None, _read)
-        try:
-            RunRecord.model_validate(data)
-        except ValueError as exc:
-            raise ValueError(f"Invalid stored record {run_id}; original file preserved. {exc}") from exc
-        return data
+        return await asyncio.to_thread(_read)
 
 class ExperimentStorage:
     """Storage manager for defined experiments"""
@@ -516,19 +482,43 @@ class ExperimentStorage:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, lambda: self.experiments_root.mkdir(parents=True, exist_ok=True))
 
+    @staticmethod
+    def _validate_manifest(data: object, exp_id: str) -> dict[str, Any]:
+        if not isinstance(data, dict) or data.get("id") != exp_id:
+            raise ValueError(f"Stored experiment ID does not match {exp_id}; original file preserved.")
+        try:
+            ExperimentRecord.model_validate(data)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"Invalid experiment manifest {exp_id}; original file preserved.") from exc
+        if "executionActive" in data and type(data["executionActive"]) is not bool:
+            raise ValueError(f"Invalid execution state for {exp_id}; original file preserved.")
+        return data
+
+    def _read_manifest(self, exp_id: str) -> dict[str, Any]:
+        path = self.experiments_root / f"{exp_id}.json"
+        try:
+            data = _read_json(path)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"Experiment {exp_id} not found") from exc
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ValueError(f"Unable to read experiment {exp_id}; original file preserved.") from exc
+        return self._validate_manifest(data, exp_id)
+
     async def save_experiment(self, exp_id: str, exp_data: dict[str, Any]) -> None:
-        if not EXPERIMENT_ID_PATTERN.fullmatch(exp_id):
+        if not isinstance(exp_id, str) or not EXPERIMENT_ID_PATTERN.fullmatch(exp_id):
             raise ValueError("Invalid experiment ID format")
+        self._validate_manifest(exp_data, exp_id)
         await self.ensure_dir()
         loop = asyncio.get_running_loop()
         exp_file = self.experiments_root / f"{exp_id}.json"
 
-        def _write():
+        def _write() -> None:
+            _guard_data_path(exp_file)
             fd, tmp_path = tempfile.mkstemp(
                 dir=str(self.experiments_root), suffix=".tmp"
             )
             try:
-                with os.fdopen(fd, 'w') as f:
+                with os.fdopen(fd, 'w', encoding="utf-8") as f:
                     json.dump(exp_data, f, indent=2)
                 os.replace(tmp_path, str(exp_file))
             except BaseException:
@@ -538,49 +528,26 @@ class ExperimentStorage:
                     pass
                 raise
 
-        await loop.run_in_executor(None, _write)
+        await _finish_write(loop.run_in_executor(None, _write))
 
     async def get_experiment(self, exp_id: str) -> dict[str, Any]:
         if not isinstance(exp_id, str) or not EXPERIMENT_ID_PATTERN.fullmatch(exp_id):
             raise ValueError("Invalid exp_id")
-        
-        try:
-            exp_path = (self.experiments_root / f"{exp_id}.json").resolve()
-            root_path = self.experiments_root.resolve()
-            if not exp_path.is_relative_to(root_path):
-                raise ValueError("Path traversal attempt")
-        except (RuntimeError, ValueError) as e:
-            raise ValueError(f"Invalid exp_id path: {e}")
-             
-        loop = asyncio.get_running_loop()
-        
-        def _read():
-            if exp_path.exists():
-                with open(exp_path) as f:
-                    return json.load(f)
-            raise FileNotFoundError(f"Experiment {exp_id} not found")
-
-        return await loop.run_in_executor(None, _read)
+        return await asyncio.to_thread(self._read_manifest, exp_id)
 
     async def list_experiments(self) -> list[dict[str, Any]]:
-        loop = asyncio.get_running_loop()
-        
-        def _list():
+        def _list() -> list[dict[str, Any]]:
             if not self.experiments_root.exists():
                 return []
-            
-            exps = []
-            for entry in self.experiments_root.iterdir():
-                if entry.is_file() and entry.suffix == ".json":
-                    try:
-                        with open(entry) as f:
-                            data = json.load(f)
-                            if "id" in data:
-                                exps.append(data)
-                    except Exception as e:
-                        logger.error("Error reading exp file %s: %s", entry, e)
-            
-            exps.sort(key=lambda x: x.get("id", ""))
-            return exps
 
-        return await loop.run_in_executor(None, _list)
+            manifests = []
+            for entry in sorted(self.experiments_root.iterdir()):
+                if entry.suffix != ".json" or not EXPERIMENT_ID_PATTERN.fullmatch(entry.stem):
+                    continue
+                try:
+                    manifests.append(self._read_manifest(entry.stem))
+                except (OSError, ValueError) as exc:
+                    logger.warning("Skipping experiment %s: %s", entry.name, exc)
+            return manifests
+
+        return await asyncio.to_thread(_list)
