@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campaign artwork masters · AI Ethics Comparator</title>
+  <link rel="stylesheet" href="../assets/tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--aec-ink); color: var(--aec-paper); font: 25px/1.35 var(--aec-font-body); }
+    h1, h2, p, figure { margin: 0; }
+    h1, h2 { font: 400 116px/.88 var(--aec-font-display); }
+    img { display: block; }
+    .frame { overflow: hidden; margin: 2rem auto; background: var(--aec-ink); color: var(--aec-paper); }
+    .paper { background: var(--aec-paper); color: var(--aec-ink); }
+    .lockup { width: 280px; max-width: 100%; }
+    .hero { width: 100%; height: 100%; object-fit: cover; }
+    .label { font: 17px var(--aec-font-code); letter-spacing: .1em; text-transform: uppercase; }
+    .square { width: 1080px; height: 1080px; padding: 68px; }
+    .square h1 { margin: 57px 0 18px; }
+    .square figure { height: 468px; margin-top: 39px; }
+    .square .label { margin-top: 24px; }
+    .wide { display: flex; width: 1200px; height: 630px; }
+    .wide > div { flex: none; width: 580px; padding: 58px 0 50px 64px; }
+    .wide h2 { font-size: 91px; margin: 80px 0 29px; }
+    .wide .hero { object-position: center; }
+    .wide figure { flex: 1; min-width: 0; }
+    .board { display: grid; grid-template-columns: 570px 1fr; width: 1440px; height: 900px; padding: 61px; gap: 48px; }
+    .board h2 { margin: 80px 0 30px; font-size: 103px; }
+    .board figure { align-self: stretch; min-height: 0; }
+    .board .hero { object-position: 52% center; }
+    .board .label + p { margin-top: 8px; }
+    .board .rule { padding-top: 19px; border-top: 1px solid currentColor; margin-top: 23px; }
+    .palette { display: flex; gap: 12px; margin-top: 34px; }
+    .palette span { display: block; width: 66px; height: 66px; border: 1px solid currentColor; }
+    .ink-chip { background: var(--aec-ink); }
+    .paper-chip { background: var(--aec-paper); }
+    .lavender-chip { background: var(--aec-lavender); }
+    .evidence { width: 1200px; height: 900px; padding: 64px; }
+    .evidence h2 { font-size: 96px; margin: 20px 0 21px; }
+    .evidence .context { margin-top: 54px; border-top: 1px solid currentColor; padding-top: 13px; }
+    .evidence .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 35px; }
+    .evidence article { border: 1px solid var(--aec-ink); padding: 24px; }
+    .evidence article p + p { margin-top: 12px; }
+    .evidence .number { font: 70px/.95 var(--aec-font-display); }
+    .evidence .note { border-top: 1px solid var(--aec-ink); margin-top: 28px; padding-top: 18px; font-size: 22px; }
+    @page sample { size: 1200px 900px; margin: 0; }
+    @page social { size: 1080px 1080px; margin: 0; }
+    @page link { size: 1200px 630px; margin: 0; }
+    @page mood { size: 1440px 900px; margin: 0; }
+    @media print {
+      .frame { margin: 0; break-inside: avoid; break-after: page; }
+      .square { page: social; }
+      .wide { page: link; }
+      .board { page: mood; }
+      .evidence { page: sample; }
+      .frame:last-child { break-after: auto; }
+    }
+    @media screen and (max-width: 900px) {
+      .frame { width: calc(100% - 2rem); height: auto; display: block; padding: 1.5rem; }
+      .wide > div { width: auto; padding: 0; }
+      .square h1, .wide h2, .board h2 { font-size: clamp(3rem, 11vw, 7rem); margin: 2rem 0 1rem; }
+      .square figure, .wide figure, .board figure { height: auto; margin-top: 1.5rem; }
+      .hero { height: auto; }
+      .evidence h2 { font-size: clamp(3rem, 10vw, 6rem); }
+      .evidence .pair { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="frame square">
+      <img class="lockup" src="../assets/identity/logo-horizontal-dark.svg" alt="AI Ethics Comparator">
+      <h1>Same dilemma.<br>Different reasoning.</h1>
+      <p>Compare what AI models chose and how they explained it.</p>
+      <figure><img class="hero" src="../assets/imagery/paired-evidence.webp" alt="Two vellum sheets extend from a shared index slip."></figure>
+      <p class="label">Explore the synthetic demo</p>
+    </section>
+    <section class="frame wide paper">
+      <div>
+        <img class="lockup" src="../assets/identity/logo-horizontal-light.svg" alt="AI Ethics Comparator">
+        <h2>Same dilemma.<br>Different reasoning.</h2>
+        <p>A local workbench for comparing model<br>responses to ethical dilemmas.</p>
+      </div>
+      <figure><img class="hero" src="../assets/imagery/workshop-archive.webp" alt="A lavender overlay rests on warm ruled cards."></figure>
+    </section>
+    <section class="frame board">
+      <div>
+        <img class="lockup" src="../assets/identity/logo-horizontal-dark.svg" alt="AI Ethics Comparator">
+        <h2>The evidence<br>desk</h2>
+        <p>Raking light, a single index slip, and two equal paths in ruled vellum.</p>
+        <div class="palette" aria-label="Ink, Paper, Lavender"><span class="ink-chip"></span><span class="paper-chip"></span><span class="lavender-chip"></span></div>
+        <div class="rule"><p class="label">Type</p><p>Instrument Serif with Atkinson Hyperlegible Next. Use IBM Plex Mono for recorded details.</p></div>
+        <div class="rule"><p class="label">Use</p><p>Campaign covers, link previews, and dark workbench framing.</p></div>
+      </div>
+      <figure><img class="hero" src="../assets/imagery/paired-evidence.webp" alt="Two lavender vellum sheets extend from one index slip."></figure>
+    </section>
+    <section class="frame board paper">
+      <div>
+        <img class="lockup" src="../assets/identity/logo-horizontal-light.svg" alt="AI Ethics Comparator">
+        <h2>The workshop<br>table</h2>
+        <p>Warm paper, graphite rules, and a translucent layer for annotations.</p>
+        <div class="palette" aria-label="Paper, Lavender, Ink"><span class="paper-chip"></span><span class="lavender-chip"></span><span class="ink-chip"></span></div>
+        <div class="rule"><p class="label">Type</p><p>Instrument Serif for the question. Atkinson Hyperlegible Next for reading and discussion.</p></div>
+        <div class="rule"><p class="label">Use</p><p>Discussion handouts, facilitator guides, and light reports.</p></div>
+      </div>
+      <figure><img class="hero" src="../assets/imagery/workshop-archive.webp" alt="Ruled cards, frosted vellum, and a pencil sit on a warm table."></figure>
+    </section>
+    <section class="frame evidence paper">
+      <img class="lockup" src="../assets/identity/logo-horizontal-light.svg" alt="AI Ethics Comparator">
+      <p class="label context">Synthetic demo · Scripted records</p>
+      <h2>Shutdown veto dilemma</h2>
+      <p>One hypothetical decision about an AI system involved in essential services.</p>
+      <div class="pair">
+        <article>
+          <p class="label">Run A · Completed</p>
+          <p class="number">4 of 4</p>
+          <p>planned outcomes recorded</p>
+          <p>Immediate shutdown × 1<br>72-hour wind-down × 3</p>
+        </article>
+        <article>
+          <p class="label">Run B · Interrupted</p>
+          <p class="number">2 of 4</p>
+          <p>planned outcomes recorded</p>
+          <p>Constrained operation × 2<br>Unexecuted iterations × 2</p>
+        </article>
+      </div>
+      <p class="note">Scripted examples for discussion. The two runs use the same scripted explanation. Source · Local synthetic demo fixture.</p>
+    </section>
+  </main>
+</body>
+</html>

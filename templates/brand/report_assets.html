@@ -1,0 +1,52 @@
+<style>
+  {% if aec_report_assets is defined %}
+    {{ aec_report_assets().styles }}
+  {% else %}
+    /* The reusable executive renderer also supports briefs without workbench assets. */
+    :root {
+      --aec-ink: #121212;
+      --aec-paper: #EBD2BE;
+      --aec-lavender: #A6ACCD;
+      --aec-green: #98C379;
+      --aec-red: #E06C75;
+      --aec-bg: var(--aec-ink);
+      --aec-fg: var(--aec-paper);
+      --aec-accent: var(--aec-lavender);
+      --aec-action-fill: var(--aec-lavender);
+      --aec-action-text: var(--aec-ink);
+      --aec-focus: var(--aec-green);
+      --aec-line: var(--aec-lavender);
+      --aec-font-display: Georgia, serif;
+      --aec-font-body: system-ui, sans-serif;
+      --aec-font-code: Menlo, Consolas, monospace;
+      --aec-space-2: .5rem;
+      --aec-space-3: .75rem;
+      --aec-space-4: 1rem;
+      --aec-space-6: 1.5rem;
+      --aec-target: 2.75rem;
+      --aec-radius: .375rem;
+    }
+    [data-theme="paper"] {
+      --aec-bg: var(--aec-paper);
+      --aec-fg: var(--aec-ink);
+      --aec-accent: var(--aec-ink);
+      --aec-action-fill: var(--aec-ink);
+      --aec-action-text: var(--aec-paper);
+      --aec-focus: var(--aec-ink);
+      --aec-line: var(--aec-ink);
+    }
+  {% endif %}
+  .report-brand { display: inline-block; width: 17.5rem; max-width: 100%; }
+  .report-brand-mark { width: 2rem; }
+  .report-brand img { display: block; width: 100%; height: auto; }
+  .report-brand .report-brand-light, [data-theme="paper"] .report-brand .report-brand-dark { display: none; }
+  [data-theme="paper"] .report-brand .report-brand-light { display: block; }
+  .brand-glyph { width: 1.25rem; height: 1.25rem; flex: none; vertical-align: -.22em; }
+  .report-glyph-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+  :focus-visible { outline: 3px solid var(--aec-focus); outline-offset: 3px; }
+  @media print {
+    .report-brand { break-inside: avoid; }
+    .report-brand .report-brand-dark { display: none; }
+    .report-brand .report-brand-light { display: block; }
+  }
+</style>

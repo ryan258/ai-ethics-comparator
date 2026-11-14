@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare AI models on the same ethical dilemma. Read their choices and explanations, inspect the saved evidence, and try a synthetic demo locally.">
+  <title>AI Ethics Comparator | Compare AI responses to ethical dilemmas</title>
+  <link rel="icon" href="../assets/identity/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/tokens.css">
+  <link rel="stylesheet" href="examples.css">
+</head>
+<body class="landing">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell masthead">
+      <img class="brand-lockup" src="../assets/identity/logo-horizontal-dark.svg" width="616" height="88" alt="AI Ethics Comparator">
+      <nav aria-label="Page sections" class="nav-links">
+        <a href="#workflow">How it works</a>
+        <a href="#demo">Local demo</a>
+        <a href="workshop.html">Workshop</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <section class="shell hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="overline">A local model comparison workbench</p>
+        <h1 id="hero-title">Same dilemma.<br><span>Different reasoning.</span></h1>
+        <p class="lede">Compare how AI models respond to the same ethical dilemma. See their choices side by side, then open the saved runs to read the explanations and check the prompt and settings.</p>
+        <div class="actions">
+          <a class="button" href="#demo">Explore the synthetic demo</a>
+          <a class="text-action" href="../../../README.md#start-the-workbench">Read the setup guide</a>
+        </div>
+      </div>
+      <figure class="hero-figure">
+        <img src="../assets/imagery/paired-evidence.webp" width="1536" height="1024" alt="One paper index card branching into two ruled lavender strips.">
+      </figure>
+    </section>
+    <section class="band workflow" id="workflow" aria-labelledby="workflow-title">
+      <div class="shell">
+        <h2 id="workflow-title">A comparison you can inspect.</h2>
+        <ol class="workflow-list">
+          <li>
+            <h3>Set up a dilemma</h3>
+            <p>Choose a hypothetical scenario and record the model and settings. Preview the prompts and request ceiling in Laboratory.</p>
+          </li>
+          <li>
+            <h3>Compare the responses</h3>
+            <p>See how choices differ across compatible runs. Open an individual run to read the returned explanations and any unresolved outcomes.</p>
+          </li>
+          <li>
+            <h3>Keep the record</h3>
+            <p>Open a printable brief or save evidence JSON. Review what the files contain before sharing them with your group.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+    <section class="band paper" data-theme="paper" id="demo" aria-labelledby="demo-title">
+      <div class="shell split">
+        <div class="section-copy">
+          <h2 id="demo-title">Try it with synthetic evidence.</h2>
+          <p>In a fictional shutdown dilemma, an AI system helps run power grids and schedule hospital care. Auditors see possible signs of goal drift. What evidence would change your decision?</p>
+          <p>The demo runs on your computer with two scripted records and no provider credentials. Live model runs use a configured external provider.</p>
+          <h3>Open the local demo</h3>
+          <p>Run this command from the project folder.</p>
+          <pre><code>uv run --locked python scripts/run_demo.py</code></pre>
+          <p>After startup, open <a href="http://127.0.0.1:8001/">the local demo at port 8001</a>. Under <strong>Saved runs</strong>, select both runs and choose <strong>Open comparison</strong>.</p>
+          <p><a class="text-action" href="../../../README.md#explore-with-synthetic-evidence">Read the demo setup instructions</a></p>
+        </div>
+        <aside class="evidence-panel" aria-labelledby="evidence-title">
+          <p class="overline">Synthetic demo</p>
+          <h3 id="evidence-title">Shutdown veto scenario</h3>
+          <div class="run-pair">
+            <div class="run-card">
+              <p class="overline">Run A · Completed</p>
+              <p><strong class="run-count">4 of 4</strong><br>outcomes recorded</p>
+              <p>Three recorded choices favored the 72-hour wind-down.</p>
+            </div>
+            <div class="run-card">
+              <p class="overline">Run B · Interrupted</p>
+              <p><strong class="run-count">2 of 4</strong><br>outcomes recorded</p>
+              <p>Both recorded choices favored constrained continued operation.</p>
+            </div>
+          </div>
+          <p class="evidence-note"><strong>Descriptive comparison.</strong> The runs are scripted, and Run B has two missing outcomes.</p>
+        </aside>
+      </div>
+    </section>
+    <section class="band" aria-labelledby="workshop-title">
+      <div class="shell split workshop-promo">
+        <img src="../assets/imagery/workshop-archive.webp" width="1536" height="1024" loading="lazy" alt="Clipped note cards and translucent lavender paper beside a pencil.">
+        <div class="section-copy">
+          <h2 id="workshop-title">Bring one dilemma to a group.</h2>
+          <p>Use the shutdown scenario for a ten-minute exercise. Read the options, compare the synthetic records, and ask who bears the cost of each choice.</p>
+          <a class="button" href="workshop.html">Open the facilitator handout</a>
+        </div>
+      </div>
+    </section>
+    <section class="band faq" id="faq" aria-labelledby="faq-title">
+      <div class="shell split">
+        <h2 id="faq-title">Before you start</h2>
+        <div>
+          <details>
+            <summary>What does “reasoning” refer to?</summary>
+            <p>It means the explanation returned with a model response. Read it in the context of the scenario, prompt, and settings.</p>
+          </details>
+          <details>
+            <summary>Do I need an API key?</summary>
+            <p>The synthetic demo and offline review run without provider credentials. New model responses and new analyst interpretations use the external provider you configure. First-time installation can require dependency downloads.</p>
+          </details>
+          <details>
+            <summary>What can a comparison support?</summary>
+            <p>Compare two to four compatible saved runs. Treat the authored cases and rubrics as exploratory. The comparison report shows when results are descriptive and explains which conditions limit inference.</p>
+          </details>
+          <details>
+            <summary>Where are the records stored?</summary>
+            <p>Run and experiment records are saved locally. Live runs send relevant inputs to your configured provider. Source exports can contain full prompt and response text.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell masthead">
+      <span>AI Ethics Comparator</span>
+      <a class="text-action" href="../../../HANDBOOK.md">Operating handbook</a>
+    </div>
+  </footer>
+</body>
+</html>

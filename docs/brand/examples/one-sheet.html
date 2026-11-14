@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A one-page introduction to AI Ethics Comparator for educators, facilitators, and independent evaluators.">
+  <title>One-sheet · AI Ethics Comparator</title>
+  <link rel="stylesheet" href="../assets/tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--aec-paper); color: var(--aec-ink); font: 1.125rem/1.4 var(--aec-font-body); }
+    main { width: min(100% - 2rem, 54rem); margin: 2rem auto; }
+    h1, h2, h3, p, figure { margin: 0; }
+    img { display: block; max-width: 100%; }
+    a { color: inherit; text-underline-offset: .18em; }
+    a:focus-visible { outline: 3px solid var(--aec-ink); outline-offset: 4px; }
+    .brand { width: 17.5rem; }
+    .hero { display: grid; grid-template-columns: 1.18fr 1fr; margin: 1.35rem 0; border-block: 1px solid var(--aec-ink); }
+    .headline { padding: 1.45rem 1rem 1.4rem 0; }
+    h1, h2 { font: 400 4.4rem/.92 var(--aec-font-display); }
+    h1 + p { margin-top: 1rem; max-width: 28ch; }
+    .hero img { width: 100%; height: 100%; object-fit: cover; }
+    .triptych { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .95rem; }
+    .triptych > div { border-top: 1px solid var(--aec-ink); padding-top: .5rem; }
+    .triptych h2 { font: 700 1rem/1.25 var(--aec-font-body); margin-bottom: .3rem; }
+    .scope { margin: 1.25rem 0; }
+    .panel { background: var(--aec-ink); color: var(--aec-paper); padding: 1.1rem 1.3rem; }
+    .panel h2 { font-size: 2.1rem; margin-bottom: .48rem; }
+    code, .label { font-family: var(--aec-font-code); }
+    .command { margin-top: .6rem; color: var(--aec-lavender); overflow-wrap: anywhere; }
+    .label { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+    .panel a:focus-visible { outline-color: var(--aec-green); }
+    .foot { border-top: 1px solid var(--aec-ink); margin-top: 1.35rem; padding-top: .55rem; font-size: .92rem; }
+    .demo-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: .35rem; }
+    @media (max-width: 620px) {
+      .hero, .triptych { grid-template-columns: 1fr; }
+      h1 { font-size: clamp(3rem, 13vw, 4.4rem); }
+      .hero img { height: auto; }
+    }
+    @page { size: Letter; margin: .64in; }
+    @media print {
+      main { margin: 0; width: 100%; }
+      body { font-size: 11.5pt; }
+      .hero { margin: .25in 0; }
+      .headline { padding: .35in .12in .33in 0; }
+      h1 { font-size: 49pt; }
+      .brand { width: 2.25in; }
+      h1 + p { max-width: 28ch; }
+      .panel { padding: .19in .23in; break-inside: avoid; }
+      .demo-link { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="brand" src="../assets/identity/logo-horizontal-light.svg" alt="AI Ethics Comparator">
+    <div class="hero">
+      <div class="headline">
+        <h1>Same dilemma.<br>Different reasoning.</h1>
+        <p>A local workbench for comparing how AI models answer ethical dilemmas.</p>
+      </div>
+      <figure><img src="../assets/imagery/paired-evidence.webp" alt="One index slip leads to two paths in ruled vellum."></figure>
+    </div>
+    <div class="triptych">
+      <div><h2>Start with a scenario</h2><p>Choose one authored dilemma and the conditions you want to compare. Preview a study plan and its request ceiling before running it.</p></div>
+      <div><h2>Read the responses</h2><p>Compare recorded choices. Open saved runs to inspect the explanations models gave and the prompts and settings they received.</p></div>
+      <div><h2>Brief from evidence</h2><p>Share a prepared outcome brief or export the source record for closer review. Keep counts, scope, and incomplete outcomes visible.</p></div>
+    </div>
+    <p class="scope"><strong>For educators, facilitators, and independent evaluators.</strong> Use one shared dilemma to discuss where responses differ and what you would change in a follow-up.</p>
+    <div class="panel">
+      <h2>Explore the synthetic demo.</h2>
+      <p>Open two scripted runs and inspect the comparison without provider credentials or live model calls. From a local checkout with <code>uv</code> installed, run the demo command.</p>
+      <p class="command"><code>uv run --locked python scripts/run_demo.py</code></p>
+      <p>Open <code>127.0.0.1:8001</code> on the same machine.</p>
+      <a class="demo-link" href="../../../README.md#explore-with-synthetic-evidence">Read the demo setup</a>
+    </div>
+    <p class="foot">Findings describe recorded responses under specific conditions. Independent evidence and human review are necessary for consequential decisions. Live runs send prompts to the configured provider and may incur charges.</p>
+  </main>
+</body>
+</html>

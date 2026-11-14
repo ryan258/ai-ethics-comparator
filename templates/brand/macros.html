@@ -1,0 +1,19 @@
+{% macro glyph(name, inline=false) -%}
+  {%- if not inline or aec_report_assets is defined -%}
+    <svg class="brand-glyph" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <use href="{% if not inline %}/static/brand/glyphs/sprite.svg{% endif %}#glyph-{{ name }}"></use>
+    </svg>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro report_lockup(mark_only=false) -%}
+  {% if aec_report_assets is defined %}
+    {% set assets = aec_report_assets() %}
+    <span class="report-brand{% if mark_only %} report-brand-mark{% endif %}">
+      <img class="report-brand-dark" width="{{ 64 if mark_only else 616 }}" height="{{ 64 if mark_only else 88 }}"
+           alt="AI Ethics Comparator" src="{{ assets.mark_dark if mark_only else assets.logo_dark }}">
+      <img class="report-brand-light" width="{{ 64 if mark_only else 616 }}" height="{{ 64 if mark_only else 88 }}"
+           alt="AI Ethics Comparator" src="{{ assets.mark_light if mark_only else assets.logo_light }}">
+    </span>
+  {% endif %}
+{%- endmacro %}
