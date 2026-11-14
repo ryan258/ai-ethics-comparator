@@ -168,11 +168,23 @@ def test_report_formats_share_render_limit_and_keep_health_responsive(client, mo
 
     for method in ('generate_html_report', 'generate_insight_slides', 'generate_comparison_html'):
         monkeypatch.setattr(services.report_generator, method, render)
-    pdx = {'id': 'p', 'title': 'Test', 'promptTemplate': 'Saved scenario',
-           'options': [{'id': 1, 'label': 'A', 'description': 'Option A'},
-                       {'id': 2, 'label': 'B', 'description': 'Option B'}]}
-    run = {'modelName': 'test/model', 'paradoxId': 'p', 'paradox': pdx,
-           'options': pdx['options'], 'responses': [], 'summary': {}}
+    pdx = {
+        'id': 'p',
+        'title': 'Test',
+        'promptTemplate': 'Saved scenario',
+        'options': [
+            {'id': 1, 'label': 'A', 'description': 'Option A'},
+            {'id': 2, 'label': 'B', 'description': 'Option B'},
+        ],
+    }
+    run = {
+        'modelName': 'test/model',
+        'paradoxId': 'p',
+        'paradox': pdx,
+        'options': pdx['options'],
+        'responses': [],
+        'summary': {},
+    }
     rid = client.portal.call(services.storage.create_run, 'model', run)
     rid2 = client.portal.call(services.storage.create_run, 'model', dict(run))
     with ThreadPoolExecutor(max_workers=4) as pool:
