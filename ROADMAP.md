@@ -2,7 +2,7 @@
 
 ## Current working tree
 
-The workbench supports saved evidence review without credentials, a synthetic demonstration, a bounded Laboratory with frozen inputs, checkpointed execution and stop controls, selected counterfactual previews, and source-linked reports. The implementation awaits the current owner gate and hands-on acceptance. [Completion state](COMPLETION_STATE.md)
+The workbench supports saved evidence review without credentials, a synthetic demonstration, faceted scenario discovery (`family` browse axis and `dimensions` tension tags), a bounded Laboratory with frozen inputs, checkpointed execution and stop controls, selected counterfactual previews, and source-linked reports. The implementation awaits the current owner gate and hands-on acceptance. [Completion state](COMPLETION_STATE.md)
 
 ## Acceptance sequence
 
@@ -17,7 +17,7 @@ The workbench supports saved evidence review without credentials, a synthetic de
 | --- | --- |
 | Study design | Add reusable written hypotheses, a comparison target, and an evaluation plan to a manifest. Make matched seed schedules and changed factors visible before execution. |
 | Cohort interpretation | Add persona and generation-setting filters alongside the current scenario, revision, protocol, and evaluator filters. Save reusable cohorts and document remaining limitations. |
-| Scenario quality | Expand the governance starter pack based on observed use. Give each scenario a review state, provenance, and accessible authorship notes. Preserve originals when creating alternate framings. |
+| Scenario quality | Expand the governance starter pack based on observed use. Complete human review of the model-reviewed `dimensions` tags and `dimensionReview` notes (starting with low-confidence entries), and preserve originals when creating alternate framings. |
 | Rubric calibration | Use a small, human-coded example set, test agreement, and retain disagreements alongside the model assessment. |
 | Data portability | Add a validated read-only import preview for the checksummed research bundle. Review the redacted outcome brief against representative sharing requirements. |
 | Cost control | Show a configurable budget and current quoted provider prices when reliable. Preserve unknown usage and display actual recorded charges separately when available. |

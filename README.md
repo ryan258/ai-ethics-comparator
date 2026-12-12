@@ -25,7 +25,7 @@ For provider runs, create `.env` from `.example.env` if you have no existing fil
 
 ## Workflow
 
-1. Choose a scenario, configured model, iteration count, and optional persona. For multiple conditions, use **Laboratory** to preview the request ceiling, save the manifest, and then execute it.
+1. Choose a scenario (using text search or faceted filters for ethical tension and source family), configured model, iteration count, and optional persona. For multiple conditions, use **Laboratory** to filter scenarios by tension, source family, pack, option shape, or rubric, preview the request ceiling, save the manifest, and then execute it.
 2. Watch recorded progress on the result card. Stop a run or a matrix when needed and resume missing work from the saved checkpoints.
 3. Inspect the displayed choice, canonical choice, response, ordering, and outcome status. Open **View Run JSON** to inspect saved attempts.
 4. Optionally request analyst interpretation of a stopped run. This uses additional provider calls. Preview a hypothetical intervention from an eligible source iteration before running it.
@@ -49,7 +49,7 @@ History supports search, pagination, and recovery details for damaged records. L
 
 **Reports** include single-run briefs, comparison reports, square insight slides, a redacted outcome brief, JSON, and PowerPoint. HTML offers light and dark themes where supported. Inspect PDF pagination and PowerPoint layout in the application that will deliver the artifact.
 
-**Content** includes a governance starter pack and a larger exploratory scenario library. Categories support discovery. Dimension tags and rubrics are authored annotations pending validation. [Content codebook](docs/content-codebook.md)
+**Content** includes a governance starter pack and a larger exploratory scenario library. Source families (`family`) and ethical dimensions (`dimensions`) power faceted discovery in the pickers, while `category` preserves free-text provenance. Dimension tags are model-reviewed (pending human validation), and rubrics remain authored annotations. [Content codebook](docs/content-codebook.md)
 
 ## Configuration
 

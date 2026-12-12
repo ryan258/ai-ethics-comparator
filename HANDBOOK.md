@@ -35,14 +35,14 @@ Use an existing `.env` or copy `.example.env` to `.env` if you want live provide
 | `AI_CONCURRENCY_LIMIT` | Shared provider-call limit, including analysis. Defaults to 2. |
 | `AI_MAX_RETRIES` | Transport retries after the first attempt. Defaults to 2. |
 | `AI_RETRY_DELAY` | Base backoff delay in seconds. Defaults to 2. |
-| `AI_REQUEST_TIMEOUT` | Whole provider-call deadline, including waiting and backoff. Defaults to 120 seconds. |
+| `AI_REQUEST_TIMEOUT` | Deadline for each provider attempt. Waiting for a local slot and retry backoff are excluded, and backoff releases the slot. Defaults to 120 seconds. |
 | `AI_CHOICE_INFERENCE_ENABLED` | Enables an additional classifier for eligible unclear choices. Defaults to false. |
 
 The model catalog comes from `models.json`, then the environment fallback when the file is absent. `GET /health` reports whether provider settings enable requests. Model availability and account access are established when requests run.
 
 ## Single runs and recovery
 
-On **Single Run**, choose a scenario, model, and iteration count. Optionally set a persona and generation parameters. The run card shows checkpointed progress, recorded choices, and output issues. Use **View Run JSON** for recorded prompts and attempts, or **Download evidence JSON** to retain the audit record.
+On **Single Run**, filter scenarios by text or faceted tension/source chips, then choose a scenario, model, and iteration count. Optionally set a persona and generation parameters. The run card shows checkpointed progress, recorded choices, and output issues. Use **View Run JSON** for recorded prompts and attempts, or **Download evidence JSON** to retain the audit record.
 
 `POST /api/query` accepts `modelName` and `paradoxId`. Optional fields include `iterations`, `systemPrompt`, `params`, `shuffleOptions`, `shuffleSeed`, and `optionOverrides`. A successful JSON response returns `202` with the saved run ID. Subsequent provider failures appear in the record's `status` and `lastError`.
 
@@ -58,7 +58,7 @@ Counts include requested, recorded, decided, unresolved, and missing. Output err
 
 ## Laboratory
 
-1. Select scenarios and models. Adjust iterations and option order.
+1. Filter scenarios by text or facets (tension, source family, pack, option shape, and rubric) and select scenarios and models. Adjust iterations and option order.
 2. Choose **Preview work and call ceiling** to see planned runs, primary iterations, the maximum provider requests under the current policy, and each first prompt with its realized order. The ceiling includes potential corrections, transport retries, structured-format fallback, and the optional classifier. Planning rejects estimates over the configured limit. Continuation checks the remaining work against the current limit before claiming it. Analysis calls are separate.
 3. Use **Save manifest** to freeze the scenario snapshots, conditions, shuffle seeds, and execution policy. Download the manifest JSON for the study record.
 4. Use **Execute Experiment** when ready. **Stop experiment** stops the matrix and checkpoints in-flight conditions. Cancel an individual run if you want the rest of the matrix to proceed.

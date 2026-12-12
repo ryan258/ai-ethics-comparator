@@ -28,4 +28,4 @@ Ordinary comparisons require the same saved scenario revision and canonical opti
 
 Report templates autoescape external text. The Markdown formatter escapes input and strips links and images. The run JSON HTMX representation sends a server-escaped HTML fragment for a supported `innerHTML` swap into its existing `pre`. The shared endpoint varies on `HX-Request`, uses `Cache-Control: no-store`, and serves structured JSON to API clients.
 
-Run and experiment polling preserve active controls and open details. Scoped error regions report failed requests. The history page derives pagination from the metadata window and shows individual recovery details when evidence fails validation.
+Run and experiment polling preserve active controls and open details. Scoped error regions report failed user requests, while background poll failures report a quiet status without stealing focus and stop polling on 4xx responses. The history page derives pagination from the metadata window and shows individual recovery details when evidence fails validation.

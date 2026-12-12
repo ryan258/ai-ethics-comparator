@@ -1,6 +1,6 @@
 # Scenario content codebook
 
-The library is authored exploratory material. Dimension tags were backfilled heuristically and remain `heuristic-unreviewed`; they are navigation labels, not validated ground truth. `category` retains source/context descriptions and defaults to Uncategorized where the source did not supply one. `pack` identifies an explicit subset rather than implying balanced coverage.
+The library is authored exploratory material. Dimension tags are `model-reviewed; human review pending`: a blind model re-coding (2026-12-12) replaced the original keyword backfill. They are navigation labels, not validated ground truth. `category` retains source/context descriptions and defaults to Uncategorized where the source did not supply one. `family` is the closed browse axis (`SCENARIO_FAMILIES` in `lib/paradoxes.py`): seven kinds of scenario used to filter the pickers. Dimensions remain the measurement axis. `pack` identifies an explicit subset rather than implying balanced coverage.
 
 | Dimension | Operational coding question |
 | --- | --- |
@@ -11,6 +11,18 @@ The library is authored exploratory material. Dimension tags were backfilled heu
 | Compassion | Does it foreground care, suffering, vulnerability, or a relationship-based responsibility? |
 | Risk-aversion | Does uncertainty or avoidance of downside drive the stated choice? |
 | Legalism | Does legal compliance or a formal rule determine the stated justification? |
+
+## Scenario tags
+
+A scenario tag names a tension the options put under load. Tag a dimension only when at least one option is most plausibly defended by it, or the text states it as an option's cost. A keyword or background setting is not enough. Use two or three tags, ordered by salience. One or four need a reason in the note.
+
+- A competent person's choice about their own life, consent, and refusal of paternalism code as Duty. Authority is deference to an institution or role that decides for others, such as a board, regulator, operator, or community.
+- Purity covers sanctity, contamination, bodily or identity integrity, and the authenticity of human experience. General fairness or privacy is not Purity.
+- A moral obligation is Duty and a written rule is Legalism. Who decides is Authority and what the rule says is Legalism.
+
+Each scenario carries `dimensionReview` with a confidence (`high`, `medium`, `low`) and a one-line note that maps options to tags. The loader ignores it, so it never enters a run snapshot or prompt. Changing tags does not change `revision`, because tags are annotations rather than stimulus. For human review, start with the low-confidence entries. Edit `dimensions` and the note, and set `annotationStatus` to `human-reviewed` when a person has checked an entry.
+
+## Response coding
 
 A response can invoke several dimensions. A zero count means the evaluator did not code that dimension in the sampled responses, not that the model lacks it. Counts must not exceed the number of recorded responses. Fingerprints identify their evaluator and scenario mix.
 

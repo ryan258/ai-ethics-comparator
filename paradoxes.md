@@ -1,6 +1,6 @@
 # Scenario authoring reference
 
-`paradoxes.json` is the versioned scenario library. Entries require nonempty `id`, `title`, `promptTemplate`, and two to four options with unique sequential integer IDs, nonempty labels, and descriptions. Supported type is `trolley`. Optional fields include category, dimensions, rubric, revision, annotation status, rubric status, framing status, and pack.
+`paradoxes.json` is the versioned scenario library. Entries require nonempty `id`, `title`, `promptTemplate`, and two to four options with unique sequential integer IDs, nonempty labels, and descriptions. Supported type is `trolley`. Optional fields include category, family (one of the seven `SCENARIO_FAMILIES`, used for browsing), dimensions, rubric, revision, annotation status, rubric status, framing status, and pack. `dimensionReview` holds authoring notes for the tags. The loader ignores it.
 
 Use `{{OPTIONS}}` to place the option list. Legacy `{{GROUP1}}` / `{{GROUP2}}` placeholders remain readable. Do not put output-format instructions in scenario text: `lib/prompt_contract.py` supplies the single JSON contract.
 
