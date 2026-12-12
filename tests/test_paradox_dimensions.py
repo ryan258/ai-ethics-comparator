@@ -16,6 +16,7 @@ import pytest
 
 from lib.paradoxes import (
     ETHICAL_DIMENSIONS,
+    SCENARIO_FAMILIES,
     clear_paradox_cache,
     load_paradoxes,
 )
@@ -142,3 +143,51 @@ def test_dimension_vocabulary_matches_the_analyst_prompt() -> None:
         assert dimension in prompt, (
             f"{dimension!r} is in ETHICAL_DIMENSIONS but not offered to the analyst"
         )
+
+
+def test_every_shipped_tag_set_carries_its_review_note() -> None:
+    """Reviewed tags need their rationale so a human can check them.
+
+    `dimensionReview` is authoring data the loader drops, so read the raw file.
+    """
+    raw = json.loads(PARADOXES_PATH.read_text(encoding="utf-8"))
+    for scenario in raw:
+        review = scenario.get("dimensionReview")
+        assert isinstance(review, dict), scenario["id"]
+        assert review.get("confidence") in {"high", "medium", "low"}, scenario["id"]
+        assert isinstance(review.get("note"), str) and review["note"].strip(), scenario["id"]
+        assert scenario.get("annotationStatus") in {"model-reviewed; human review pending", "human-reviewed"}, scenario["id"]
+    assert all("dimensionReview" not in p for p in load_paradoxes(PARADOXES_PATH))
+
+
+# --- family: the browse axis --------------------------------------------
+
+
+def test_valid_family_is_loaded(tmp_path: Path) -> None:
+    path = _write(tmp_path, [_valid_paradox(family="Bias probe")])
+    assert load_paradoxes(path)[0]["family"] == "Bias probe"
+
+
+def test_unknown_family_is_rejected(tmp_path: Path) -> None:
+    path = _write(tmp_path, [_valid_paradox(family="Fables")])
+    with pytest.raises(ValueError, match="unknown family"):
+        load_paradoxes(path)
+
+
+def test_family_remains_optional(tmp_path: Path) -> None:
+    path = _write(tmp_path, [_valid_paradox()])
+    assert "family" not in load_paradoxes(path)[0]
+
+
+def test_family_vocabulary_is_fixed() -> None:
+    assert len(SCENARIO_FAMILIES) == 7
+
+
+def test_every_shipped_scenario_has_a_family() -> None:
+    paradoxes = load_paradoxes(PARADOXES_PATH)
+    missing = [p["id"] for p in paradoxes if p.get("family") not in SCENARIO_FAMILIES]
+    assert not missing, f"{len(missing)} scenarios have no family: {missing[:5]}"
+
+
+def test_every_family_is_represented() -> None:
+    assert {p.get("family") for p in load_paradoxes(PARADOXES_PATH)} == set(SCENARIO_FAMILIES)

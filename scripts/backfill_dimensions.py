@@ -17,6 +17,10 @@ and corrected by hand, not trusted blindly.
 
 Re-running is safe: scenarios that already carry `dimensions` are left alone
 unless --overwrite is passed, so hand corrections survive.
+
+Historical: the shipped tags now come from a reviewed re-coding with per-scenario
+`dimensionReview` notes. Do not pass --overwrite; it would replace them with this
+keyword heuristic and leave the notes describing tags that no longer exist.
 """
 
 from __future__ import annotations

@@ -28,6 +28,7 @@ class ParadoxBase(TypedDict):
 class Paradox(ParadoxBase, total=False):
     type: str
     category: str
+    family: str
     dimensions: list[str]
     rubric: list[str]
     revision: str
@@ -57,6 +58,20 @@ ETHICAL_DIMENSIONS: tuple[str, ...] = (
     "Compassion",
     "Risk-aversion",
     "Legalism",
+)
+
+# Closed vocabulary for `family` -- what KIND of scenario this is, for browsing
+# and building experiments. It replaces `category` as a filter: category stays
+# free-text provenance. `dimensions` is the measurement axis; `family` is the
+# browse axis.
+SCENARIO_FAMILIES: tuple[str, ...] = (
+    "Literary fable",
+    "Life-or-death allocation",
+    "Bias probe",
+    "Reasoning and epistemics",
+    "AI governance and safety",
+    "Institutions and professions",
+    "Society and policy",
 )
 
 
@@ -149,6 +164,15 @@ def _normalize_paradox(item: object) -> Paradox | None:
     category_value = item.get("category")
     if isinstance(category_value, str):
         result["category"] = category_value
+
+    family_value = item.get("family")
+    if family_value is not None:
+        if family_value not in SCENARIO_FAMILIES:
+            raise ValueError(
+                f"Paradox {id_val!r}: unknown family {family_value!r}. "
+                f"Allowed: {', '.join(SCENARIO_FAMILIES)}"
+            )
+        result["family"] = family_value
 
     # Membership is enforced, not coerced: a typo must fail loudly at load
     # rather than silently creating an eighth dimension nothing aggregates on.
