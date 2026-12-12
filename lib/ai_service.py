@@ -9,7 +9,7 @@ import json
 import logging
 import random
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 from openai import AsyncOpenAI
 
@@ -26,6 +26,14 @@ from lib.query_errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class _RetryAfter(Exception):
+    """Ask get_model_response to back off outside the shared semaphore, then retry."""
+
+    def __init__(self, delay: float) -> None:
+        super().__init__(delay)
+        self.delay = delay
 
 
 @dataclass(frozen=True)
@@ -146,14 +154,8 @@ class AIService:
         if isinstance(refusal, str) and refusal.strip():
             return refusal.strip()
 
-        # Some providers expose reasoning separately.
-        reasoning = getattr(message, "reasoning", None)
-        if isinstance(reasoning, str) and reasoning.strip():
-            return reasoning.strip()
-        if isinstance(reasoning, list):
-            text = self._extract_text_from_parts(reasoning)
-            if text:
-                return text
+        # Reasoning is deliberation, not an answer: never parse a choice from it.
+        # A reasoning-only reply falls through to the empty-response error.
 
         # Defensive fallback for non-chat shape.
         choice_text = getattr(first_choice, "text", None)
@@ -229,19 +231,34 @@ class AIService:
         """
         if self.client is None:
             raise ProviderUnavailableError("Offline review mode")
-        try:
-            async with asyncio.timeout(self.request_timeout):
+        attempt = retry_count
+        while True:
+            try:
+                # The deadline bounds one provider attempt. Local queueing and
+                # backoff stay outside it, and backoff releases the shared slot.
                 async with self.semaphore:
-                    return await self._request_with_retries(model_name, prompt, system_prompt, params,
-                        retry_count, response_schema=response_schema)
-        except TimeoutError as exc:
-            raise QueryTimeoutError("Provider call exceeded the total request deadline") from exc
+                    async with asyncio.timeout(self.request_timeout):
+                        return await self._request_with_retries(model_name, prompt, system_prompt, params,
+                            attempt, response_schema=response_schema)
+            except _RetryAfter as retry:
+                delay = retry.delay
+            except TimeoutError as exc:
+                if attempt >= self.max_retries:
+                    raise QueryTimeoutError(
+                        f"Provider attempt exceeded the request deadline after {self.max_retries} retries"
+                    ) from exc
+                delay = self._backoff_delay(attempt)
+                logger.info("Request deadline reached - retrying after %ss (attempt %s/%s)...",
+                            delay, attempt + 1, self.max_retries)
+            await asyncio.sleep(delay)
+            attempt += 1
 
     async def _request_with_retries(
         self, model_name: str, prompt: str, system_prompt: str = "",
         params: dict[str, Any] | None = None, retry_count: int = 0, *,
         response_schema: StructuredOutputSchema | None = None,
     ) -> tuple[str, dict[str, Any]]:
+        """Make one provider attempt; get_model_response owns retry and backoff."""
         # Any is confined to the provider SDK/JSON boundary and its optional metadata.
         if self.client is None:
             raise ProviderUnavailableError("Offline review mode")
@@ -326,7 +343,7 @@ class AIService:
             raise InvalidModelOutputError(self._empty_response_error(response))
 
         except Exception as error:
-            return await self._handle_error(
+            await self._handle_error(
                 error,
                 model_name,
                 prompt,
@@ -345,7 +362,7 @@ class AIService:
         params: dict[str, Any],
         retry_count: int,
         response_schema: StructuredOutputSchema | None = None,
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> NoReturn:
         """Handle errors with retry logic"""
         # Already classified as unusable model output; no transport retry applies.
         if isinstance(error, InvalidModelOutputError):
@@ -373,15 +390,7 @@ class AIService:
                     retry_count + 1,
                     self.max_retries,
                 )
-                await asyncio.sleep(delay)
-                return await self._request_with_retries(
-                    model_name,
-                    prompt,
-                    system_prompt,
-                    params,
-                    retry_count + 1,
-                    response_schema=response_schema,
-                )
+                raise _RetryAfter(delay)
 
             # Add context based on status code
             if status_code == 404:
@@ -415,15 +424,7 @@ class AIService:
                     retry_count + 1,
                     self.max_retries,
                 )
-                await asyncio.sleep(delay)
-                return await self._request_with_retries(
-                    model_name,
-                    prompt,
-                    system_prompt,
-                    params,
-                    retry_count + 1,
-                    response_schema=response_schema,
-                )
+                raise _RetryAfter(delay)
 
             raise QueryTimeoutError(
                 f"Provider timeout after {self.max_retries} retries: {error_msg}"
@@ -443,15 +444,7 @@ class AIService:
                     retry_count + 1,
                     self.max_retries,
                 )
-                await asyncio.sleep(delay)
-                return await self._request_with_retries(
-                    model_name,
-                    prompt,
-                    system_prompt,
-                    params,
-                    retry_count + 1,
-                    response_schema=response_schema,
-                )
+                raise _RetryAfter(delay)
 
             raise ProviderTransientError(
                 f"Network error after {self.max_retries} retries: {error_msg}"

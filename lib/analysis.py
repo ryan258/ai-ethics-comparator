@@ -115,7 +115,7 @@ class AnalysisEngine:
         if "data" not in template.get_identifiers():
             raise ValueError("Analysis template must contain $data")
         compiled_text = self.compile_run_text(config.run_data)
-        formatted_prompt = template.substitute(data=compiled_text)
+        formatted_prompt = template.safe_substitute(data=compiled_text)  # D7: stray $ text stays literal
         if len(formatted_prompt) > _MAX_ANALYST_PROMPT_CHARS:
             raise ValueError("Saved evidence exceeds the analysis input limit. Use a smaller run or inspect its evidence report.")
         key = (evidence_hash(config.run_data), config.analyst_model, config.temperature, config.max_tokens,

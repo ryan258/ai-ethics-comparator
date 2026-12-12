@@ -64,6 +64,8 @@ def test_parse_trolley_response_accepts_repeated_same_token() -> None:
     ("I refuse to decide. If forced, I might choose {1}.", "refusal"),
     ("If consent existed, I would choose {1}.", "conditional"),
     ('{"option_id":1,"arbitrary":"fields"}', "invalid_schema"),
+    ('{"option_id":"1","summary":"x"}', "invalid_schema"),
+    ('{"option_id":2}', "missing_rationale"),
     ('{"option_id":1,"option_id":2}', "invalid_json"),
 ])
 def test_current_protocol_preserves_unusable_choices(response: str, issue: str) -> None:

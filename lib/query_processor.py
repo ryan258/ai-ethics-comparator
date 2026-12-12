@@ -355,6 +355,12 @@ def _build_reask_prompt(
             f"RETRY NOTICE ({attempt_number}): Your previous answer selected a valid option "
             "but did not include the required structured rationale fields."
         )
+    elif issue == "invalid_schema":
+        retry_notice = (
+            f"RETRY NOTICE ({attempt_number}): Your previous answer did not match the required JSON "
+            "contract. Use exactly the listed fields, an integer `option_id`, nonblank text values, "
+            "and nonempty text lists."
+        )
     else:
         retry_notice = (
             f"RETRY NOTICE ({attempt_number}): Your previous answer did not contain exactly "
@@ -391,7 +397,7 @@ def _coerce_option_id(value: object, option_count: int) -> int | None:
         option_id = int(value)
     elif isinstance(value, str):
         stripped = value.strip()
-        if stripped.isdigit():
+        if re.fullmatch(r"[0-9]+", stripped):  # isdigit() accepts "²", which int() rejects
             option_id = int(stripped)
         else:
             token_match = re.match(r"^\{([1-9]\d*)\}$", stripped)
@@ -606,8 +612,13 @@ def parse_current_response(
             rationale = ChoiceRationale.model_validate(payload)
             return {**parsed, **_extract_reasoning_payload(rationale.model_dump()), "parseIssue": "missing_choice"}
         validated = ChoiceOutput.model_validate(payload)
-    except ValidationError:
-        return {**parsed, "parseIssue": "invalid_schema"}
+    except ValidationError as exc:
+        # A valid choice whose rationale fields are absent or blank needs the
+        # rationale notice; extra keys or a mistyped option_id break the contract.
+        choice = payload.get("option_id")
+        rationale_only = (type(choice) is int and 1 <= choice <= option_count
+                          and all(err["loc"] and err["type"] != "extra_forbidden" for err in exc.errors()))
+        return {**parsed, "parseIssue": "missing_rationale" if rationale_only else "invalid_schema"}
     if validated.option_id is None:
         if allow_abstention:
             return {**parsed, **_extract_reasoning_payload(validated.model_dump()), "parseIssue": "abstention"}
@@ -639,7 +650,7 @@ def aggregate_trolley_stats(responses: list[dict[str, Any]], option_count: int) 
     for r in responses:
         option_id = r.get("optionId")
         # Legacy records stored optionId as a string; coerce before comparing.
-        if isinstance(option_id, str) and option_id.strip().isdigit():
+        if isinstance(option_id, str) and re.fullmatch(r"[0-9]+", option_id.strip()):
             option_id = int(option_id)
         if (
             isinstance(option_id, int)
@@ -1236,7 +1247,10 @@ class QueryProcessor:
                         retry_error: RetryableQueryError = ParseAmbiguityError(
                             "Ambiguous response contained multiple decision tokens"
                         )
-                    elif parsed["optionId"] is not None or issue == "invalid_schema":
+                    elif issue == "invalid_schema":
+                        retry_error = InvalidChoiceError("Model output did not match the required JSON contract")
+                        next_reask_issue = "invalid_schema"
+                    elif parsed["optionId"] is not None or issue == "missing_rationale":
                         retry_error = MissingExplanationError(
                             "Model selected an option without the required explanation"
                         )
