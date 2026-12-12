@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "brand/macros.html" import glyph %}
+{% from "partials/scenario_facets.html" import facet_panel, facet_attrs with context %}
 
 {% block content %}
 {% set online = provider_ready|default(true) %}
@@ -8,17 +9,18 @@
     <div class="card">
         <h2 id="run-setup-heading" class="icon-heading" tabindex="-1">{{ glyph('run') }} Run setup</h2>
         <form id="run-setup" hx-post="/api/query" hx-trigger="submit" hx-target="#results-area" hx-swap="afterbegin" hx-ext="json-enc"
-            hx-indicator="#loading" hx-disabled-elt="find button[type=submit]" data-request-scope>
+            hx-indicator="#loading" hx-disabled-elt="find button[type=submit]" hx-disinherit="hx-indicator hx-disabled-elt" data-request-scope>
             <p class="error" role="alert" tabindex="-1" data-request-error></p>
 
             <div class="form-group">
                 <label for="singleScenarioFilter">Filter by title or ID</label>
                 <input type="search" id="singleScenarioFilter" aria-controls="paradoxId">
+                {{ facet_panel("paradoxId", paradoxes, full=False) }}
                 <label for="paradoxId">Scenario</label>
                 <select name="paradoxId" id="paradoxId" required hx-get="/api/fragments/paradox-details"
                     hx-target="#status-container" hx-trigger="change" hx-swap="innerHTML">
                     {% for paradox in paradoxes %}
-                    <option value="{{ paradox.id }}" {% if initial_paradox and paradox.id == initial_paradox.id %}selected{% endif %}>{{ paradox.title }}</option>
+                    <option value="{{ paradox.id }}" {{ facet_attrs(paradox) }} {% if initial_paradox and paradox.id == initial_paradox.id %}selected{% endif %}>{{ paradox.title }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -172,13 +174,20 @@
           if (event.detail.parameters[field] === "") delete event.detail.parameters[field];
         }
       });
-      document.getElementById("singleScenarioFilter").addEventListener("input", event => {
-        const search = event.target.value.trim().toLowerCase();
+      const scenarioFacets = document.querySelector('.facet-panel[data-facet-target="paradoxId"]');
+      // The chosen scenario always stays listed, even when the filters exclude it.
+      function filterScenarioOptions() {
+        if (!window.ScenarioFacets) return;  // deferred workbench.js not run yet; DOMContentLoaded reruns this
+        const search = document.getElementById("singleScenarioFilter").value.trim().toLowerCase();
         const current = scenarioSelect.value;
-        scenarioSelect.replaceChildren(...availableScenarios.filter(option =>
-            option.value === current || `${option.text} ${option.value}`.toLowerCase().includes(search)));
+        const shown = new Set(ScenarioFacets.refresh(scenarioFacets, availableScenarios,
+            option => `${option.text} ${option.value}`.toLowerCase().includes(search)));
+        scenarioSelect.replaceChildren(...availableScenarios.filter(option => option.value === current || shown.has(option)));
         scenarioSelect.value = current;
-      });
+        ScenarioFacets.persist(scenarioFacets);
+      }
+      document.getElementById("singleScenarioFilter").addEventListener("input", filterScenarioOptions);
+      scenarioFacets.addEventListener("change", filterScenarioOptions);
       runSetup.addEventListener("change", () => {
         const setup = Object.fromEntries(setupFields.map(name => [name, runSetup.elements[name].value]));
         try { sessionStorage.setItem("ethics.runSetup", JSON.stringify(setup)); } catch {}
@@ -198,6 +207,9 @@
             if (scenarioSelect.value !== original) htmx.trigger(scenarioSelect, "change");
           }
         } catch {}
+        // After the saved setup, so a saved scenario is restored before filtering.
+        ScenarioFacets.restore(scenarioFacets);
+        filterScenarioOptions();
       });
       const picker = document.getElementById("comparison-picker");
       const picked = new Map();

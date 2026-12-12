@@ -141,25 +141,31 @@ async def test_exhausted_transport_error_is_not_retried_by_query_processor() -> 
     assert snapshots[-1]["interruptedAttempts"]["1"][0]["usage_known"] is False
 
 
-async def test_provider_adapter_deadline_and_global_semaphore() -> None:
-    service = AIService("test-key", "http://localhost:1", "http://localhost", "test", concurrency_limit=1, request_timeout=.03)
+async def test_provider_deadline_bounds_each_attempt_not_local_queueing() -> None:
+    service = AIService("test-key", "http://localhost:1", "http://localhost", "test", concurrency_limit=1,
+                        request_timeout=.03, max_retries=0)
     calls = 0
+    async def respond(**kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(id="r", model="m", usage=None,
+            choices=[SimpleNamespace(message=SimpleNamespace(content=GOOD), finish_reason="stop")])
     async def blocked(**kwargs):
         nonlocal calls
         calls += 1
         await asyncio.Event().wait()
-    service.client.chat.completions.create = blocked
+    service.client.chat.completions.create = respond
     try:
         await service.semaphore.acquire()
-        try:
-            results = await asyncio.gather(service.get_model_response("test/model", "one"), service.get_model_response("test/model", "two"), return_exceptions=True)
-            assert all(isinstance(result, QueryTimeoutError) for result in results)
-            assert calls == 0  # Queued calls expire before touching the provider.
-        finally:
-            service.semaphore.release()
+        queued = asyncio.create_task(service.get_model_response("test/model", "queued"))
+        await asyncio.sleep(.1)  # Longer than the deadline: waiting for a local slot is not a provider failure.
+        assert not queued.done() and calls == 0
+        service.semaphore.release()
+        assert (await queued)[0] == GOOD
+        service.client.chat.completions.create = blocked
         with pytest.raises(QueryTimeoutError):
             await service.get_model_response("test/model", "provider deadline")
-        assert calls == 1
+        assert calls == 2
         assert service.client.max_retries == 0
     finally:
         await service.close()

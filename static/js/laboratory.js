@@ -11,7 +11,7 @@ const formError = experimentForm.querySelector("[data-request-error]");
 const presetKey = "ethics.experimentPresets";
 
 function checked(group) {
-    return Array.from(group.querySelectorAll("input[type=checkbox]:checked"), input => input.value);
+    return Array.from(group.querySelectorAll("input[type=checkbox][name]:checked"), input => input.value);
 }
 
 function experimentPayload() {
@@ -39,7 +39,9 @@ function validateSelection(payload) {
     return "";
 }
 
-experimentForm.addEventListener("input", () => {
+experimentForm.addEventListener("input", event => {
+    // Filtering changes what is shown, not what is selected: keep the preview.
+    if (event.target.closest(".facet-panel") || event.target.dataset.filterList) return;
     const payload = experimentPayload();
     const runs = payload.paradoxIds.length * payload.conditions.length;
     planStatus.textContent = `${runs} planned runs · ${runs * Number(iterationField.value)} primary iterations`;
@@ -97,10 +99,11 @@ document.getElementById("previewExperiment").addEventListener("click", async eve
 });
 
 function selectScenarios(include) {
-    for (const box of scenarioSelect.querySelectorAll("input[type=checkbox]")) box.checked = include(box);
+    for (const box of scenarioSelect.querySelectorAll("input[name=paradoxIds]")) box.checked = include(box);
     const filter = document.getElementById("scenarioFilter");
     filter.value = "";
     filter.dispatchEvent(new Event("input", {bubbles: true}));
+    experimentForm.dispatchEvent(new Event("input"));
 }
 
 document.getElementById("selectGovernancePack").addEventListener("click", () =>
@@ -139,12 +142,13 @@ document.getElementById("loadExperimentPreset").addEventListener("click", () => 
         const preset = presets().find(item => item.title === presetSelect.value);
         if (!preset) return showError("Choose a saved setup to restore.");
         for (const [group, values] of [[modelSelect, preset.models], [scenarioSelect, preset.scenarios]]) {
-            for (const box of group.querySelectorAll("input[type=checkbox]")) box.checked = Array.isArray(values) && values.includes(box.value);
+            for (const box of group.querySelectorAll("input[type=checkbox][name]")) box.checked = Array.isArray(values) && values.includes(box.value);
         }
         titleField.value = preset.title;
         iterationField.value = Math.min(Number(iterationField.max), Math.max(1, Number(preset.iterations) || Number(iterationField.defaultValue)));
         shuffleField.checked = preset.shuffle !== false;
         experimentForm.dispatchEvent(new Event("input"));
+        document.getElementById("scenarioFilter").dispatchEvent(new Event("input", {bubbles: true}));
     } catch { showError("Saved setup could not be read."); }
 });
 

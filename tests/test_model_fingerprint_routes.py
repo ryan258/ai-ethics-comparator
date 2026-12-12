@@ -12,7 +12,7 @@ def test_fingerprint_fragment_rejects_invalid_model_id_without_reflecting_input(
     )
 
     assert response.status_code == 400
-    assert "Please select a valid model." in response.text
+    assert response.json()["detail"] == "Please select a valid model."
     assert malicious_model_id not in response.text
 
 

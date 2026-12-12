@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "brand/macros.html" import glyph %}
+{% from "partials/scenario_facets.html" import facet_panel, facet_attrs with context %}
 
 {% block head %}<script src="/static/js/laboratory.js" defer></script>{% endblock %}
 
@@ -30,8 +31,12 @@
                     <button type="button" id="selectGovernancePack">Select governance starter pack</button>
                     <button type="button" id="selectShutdownPair">Select shutdown framing pair</button>
                     <p>Authored hypothetical scenarios; annotations and rubrics are unvalidated.</p>
+                    {{ facet_panel("paradoxSelect", paradoxes) }}
+                    <p data-facet-summary role="status"></p>
+                    <button type="button" data-facet-select-shown>Select all shown</button>
+                    <button type="button" data-facet-clear>Clear filters</button>
                     <div class="choice-list">{% for paradox in paradoxes %}
-                    <label><input type="checkbox" name="paradoxIds" value="{{ paradox.id }}" data-pack="{{ paradox.pack }}"> {{ paradox.title }} — {{ paradox.category }}</label>
+                    <label {{ facet_attrs(paradox) }}><input type="checkbox" name="paradoxIds" value="{{ paradox.id }}" data-pack="{{ paradox.pack }}"> {{ paradox.title }} — {{ paradox.category }}</label>
                     {% endfor %}</div></fieldset>
                 </div>
 

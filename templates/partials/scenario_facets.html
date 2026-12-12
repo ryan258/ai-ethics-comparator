@@ -1,0 +1,24 @@
+{% macro facet_attrs(p) -%}
+data-dimensions="{{ (p.dimensions or [])|join('|') }}" data-family="{{ p.family or '' }}" data-pack="{{ p.pack or '' }}" data-options="{{ p.options|length }}" data-rubric="{{ 'yes' if p.rubric else 'no' }}"
+{%- endmacro %}
+
+{% macro facet_row(key, legend, values, labels=None) %}
+<fieldset class="facet-row" data-facet="{{ key }}"><legend>{{ legend }}</legend>
+{% for value in values %}<label><input type="checkbox" value="{{ value }}"> {{ labels[loop.index0] if labels else value }} <span data-facet-count></span></label>{% endfor %}
+</fieldset>
+{% endmacro %}
+
+{% macro facet_panel(target, paradoxes, full=True) %}
+<div class="facet-panel" data-facet-target="{{ target }}">
+{{ facet_row("dimensions", "Tension", ethical_dimensions) }}
+{{ facet_row("family", "Source", scenario_families) }}
+{% if full %}
+{% set packs = paradoxes|map(attribute="pack")|select|unique|sort|list %}{% set pack_names = {"exploratory-library": "Exploratory", "governance-starter": "Governance"} %}{% set pack_labels = [] %}{% for p in packs %}{% set _ = pack_labels.append(pack_names.get(p, p)) %}{% endfor %}
+{{ facet_row("pack", "Pack", packs, pack_labels) }}
+{% set counts = [] %}{% for p in paradoxes %}{% set _ = counts.append(p.options|length|string) %}{% endfor %}
+{% set shapes = counts|unique|sort|list %}{% set shape_labels = [] %}{% for s in shapes %}{% set _ = shape_labels.append(s ~ " options") %}{% endfor %}
+{{ facet_row("options", "Shape", shapes, shape_labels) }}
+{{ facet_row("rubric", "Rubric", ["yes"], ["Has a rubric"]) }}
+{% endif %}
+</div>
+{% endmacro %}

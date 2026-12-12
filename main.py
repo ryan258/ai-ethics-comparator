@@ -37,6 +37,8 @@ from lib.export_data import experiment_evidence_bundle
 from lib.fingerprint import FingerprintFilters, compute_model_fingerprint
 from lib.measurements import build_run_measurements
 from lib.paradoxes import (
+    ETHICAL_DIMENSIONS,
+    SCENARIO_FAMILIES,
     extract_scenario_text,
     get_paradox_by_id,
     load_paradoxes,
@@ -548,6 +550,8 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             "index.html",
             {
                 "paradoxes": paradoxes,
+                "ethical_dimensions": ETHICAL_DIMENSIONS,
+                "scenario_families": SCENARIO_FAMILIES,
                 "models": config.AVAILABLE_MODELS,
                 "default_model": config.DEFAULT_MODEL,
                 "recent_run_contexts": recent_run_contexts,
@@ -589,6 +593,8 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             "experiments.html",
             {
                 "paradoxes": paradoxes,
+                "ethical_dimensions": ETHICAL_DIMENSIONS,
+                "scenario_families": SCENARIO_FAMILIES,
                 "models": config.AVAILABLE_MODELS,
                 "default_model": config.DEFAULT_MODEL,
                 "experiments": experiments,
@@ -619,7 +625,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
     ) -> HTMLResponse:
         services = _get_services(request)
         if not model_id or not MODEL_NAME_PATTERN.fullmatch(model_id):
-            return HTMLResponse("<div>Please select a valid model.</div>", status_code=400)
+            raise HTTPException(status_code=400, detail="Please select a valid model.")
         try:
             fp_data = await compute_model_fingerprint(model_id, services.storage, FingerprintFilters(evaluator, scenario, revision, protocol))
             return services.templates.TemplateResponse(
@@ -638,14 +644,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             )
         except Exception as exc:
             logger.error("Failed to compute fingerprint fragment for %s: %s", model_id, exc)
-            return HTMLResponse(
-                (
-                    "<div class='error' style='color: var(--accent-danger); "
-                    "padding: 1rem; border-left: 3px solid var(--accent-danger);'>"
-                    "Failed to load fingerprint.</div>"
-                ),
-                status_code=500,
-            )
+            raise HTTPException(status_code=500, detail="Failed to load fingerprint.") from exc
 
     @app.get("/api/paradoxes")
     async def get_paradoxes(request: Request) -> list:
@@ -663,7 +662,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             paradoxes = load_paradoxes(services.paradoxes_path)
             paradox = get_paradox_by_id(paradoxes, paradoxId)
             if not paradox:
-                return HTMLResponse("<div>Paradox not found</div>", status_code=404)
+                raise HTTPException(status_code=404, detail="Scenario not found.")
 
             scenario_text = extract_scenario_text(paradox.get("promptTemplate", ""))
             return services.templates.TemplateResponse(
@@ -674,9 +673,11 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                     "scenario_text": scenario_text,
                 },
             )
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.error("Failed to get paradox details: %s", exc)
-            return HTMLResponse("<div>Error loading details</div>", status_code=500)
+            raise HTTPException(status_code=500, detail="Failed to load scenario details.") from exc
 
     @app.get("/api/runs")
     async def list_runs(request: Request) -> list:
