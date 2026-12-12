@@ -198,3 +198,4 @@ staged.diff
 .aider*
 .ruff_cache/
 .claude/
+paradoxes.bak.json
