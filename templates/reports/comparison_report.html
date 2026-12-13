@@ -85,7 +85,7 @@
   </section>
   <section class="page" id="statistics">
     <h2>{{ glyph("analysis", inline=true) }} Pairwise differences</h2>
-    <p>Percentage-point changes are descriptive. Eligible tests are exploratory and unadjusted for multiple comparisons. Degrees of freedom above two use a Wilson–Hilferty p-value approximation.</p>
+    <p>{{ report.comparisons|length }} pairwise comparisons. Percentage-point changes are descriptive. Eligible tests are exploratory and unadjusted for multiple comparisons. Degrees of freedom above two use a Wilson–Hilferty p-value approximation.</p>
     {% for comparison in report.comparisons %}
     <article class="pair">
       <h3>{{ comparison.model_a }} vs {{ comparison.model_b }}</h3>

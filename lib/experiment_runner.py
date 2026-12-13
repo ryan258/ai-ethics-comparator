@@ -5,15 +5,19 @@ Handles experiment execution, validation, and error boundary logic.
 
 import asyncio
 import copy
-import hashlib
-import json
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
 from lib.experiment_state import reconcile_experiment
+from lib.experimental_identity import StimulusIdentity, ordering_seed
 from lib.paradoxes import Paradox, get_paradox_by_id
-from lib.query_errors import AuthenticationError, ModelNotFoundError, safe_error_message
+from lib.query_errors import (
+    AuthenticationError,
+    ModelNotFoundError,
+    QuotaError,
+    safe_error_message,
+)
 from lib.query_processor import QueryProcessor, RunConfig
 from lib.run_executor import execute_persisted_run
 from lib.storage import ExperimentStorage, RunStorage
@@ -90,6 +94,13 @@ class ExperimentRunner:
             )
         return ceiling
 
+    def check_condition_resume(self, run: dict[str, Any]) -> None:
+        """Enforce the same remaining-work limit when resuming a single matrix cell."""
+        if type(run.get("iterationCount")) is not int or run["iterationCount"] < 1:
+            raise ValueError("Cannot estimate remaining requests without a recorded iteration count.")
+        remaining = run["iterationCount"] - len(run.get("responses", []))
+        self._request_ceiling(max(0, remaining))
+
     def plan_experiment(
         self, request: ExperimentCreateRequest, paradoxes: list[Paradox],
         *, include_prompts: bool = False,
@@ -103,9 +114,18 @@ class ExperimentRunner:
             scenarios.append(copy.deepcopy(paradox))
 
         conditions: list[ConditionConfig] = []
-        seed_source = json.dumps([scenarios, [c.model_dump(by_alias=True) for c in request.conditions]],
-                                 sort_keys=True, ensure_ascii=False).encode()
-        shared_seed = int.from_bytes(hashlib.sha256(seed_source).digest()[:6], "big")
+        stimuli = [
+            StimulusIdentity(
+                scenario["id"], scenario.get("revision"), scenario["promptTemplate"],
+                tuple((o["id"], o["label"], o["description"]) for o in scenario["options"]),
+                scenario.get("allowAbstention", False),
+            )
+            for scenario in scenarios
+        ]
+        shared_seed = ordering_seed(stimuli, [
+            {**c.model_dump(by_alias=True), "iterations": c.iterations or min(DEFAULT_ITERATIONS, self.max_iterations)}
+            for c in request.conditions
+        ])
         for condition in request.conditions:
             config = condition_to_run_config(condition, scenarios[0], self.max_iterations)
             frozen = condition.model_copy(update={
@@ -148,6 +168,9 @@ class ExperimentRunner:
 
     async def prepare_execution(self, exp_data: dict[str, Any], paradoxes: list[Paradox]) -> ExperimentWork:
         """Resolve remaining cells and enforce the request limit before claiming a manifest."""
+        policy = exp_data.get("executionPolicy")
+        if policy is not None and policy != self.query_processor.execution_policy():
+            raise ValueError("Saved execution policy differs. Preserve this matrix and create a new plan.")
         existing: dict[str, dict[str, Any]] = {}
         saved_scenarios: dict[str, Paradox] = {}
         for rid in exp_data.get("runIds", []):
@@ -268,7 +291,7 @@ class ExperimentRunner:
                 # A directly cancelled child leaves its cell resumable. The
                 # manifest continues the rest of this and subsequent batches.
             except Exception as exc:
-                if isinstance(exc, AuthenticationError):
+                if isinstance(exc, (AuthenticationError, QuotaError)):
                     provider_blocked = True
                 elif isinstance(exc, ModelNotFoundError):
                     blocked_models.add(config.modelName)

@@ -13,13 +13,16 @@ from typing import Any, NoReturn
 
 from openai import AsyncOpenAI
 
+from lib.provider_records import ProviderUsage, Submission
 from lib.query_errors import (
     AuthenticationError,
     InvalidModelOutputError,
     ModelNotFoundError,
+    ModelPermissionError,
     ProviderRefusedError,
     ProviderTransientError,
     ProviderUnavailableError,
+    QueryExecutionError,
     QueryTimeoutError,
     QuotaError,
     RateLimitError,
@@ -116,21 +119,30 @@ class AIService:
                     extracted.append(text)
                 continue
 
-            if isinstance(part, dict):
-                text_value = part.get("text")
-                if isinstance(text_value, str):
-                    text = text_value.strip()
-                    if text:
-                        extracted.append(text)
+            kind = part.get("type") if isinstance(part, dict) else getattr(part, "type", None)
+            if kind not in ("text", "output_text"):
                 continue
-
-            text_attr = getattr(part, "text", None)
-            if isinstance(text_attr, str):
-                text = text_attr.strip()
-                if text:
-                    extracted.append(text)
+            value = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+            if isinstance(value, str) and value.strip():
+                extracted.append(value.strip())
 
         return "\n".join(extracted)
+
+    @staticmethod
+    def _refusal(message: Any) -> str:
+        explicit = getattr(message, "refusal", None)
+        if isinstance(explicit, str) and explicit.strip():
+            return explicit.strip()
+        content = getattr(message, "content", None)
+        if isinstance(content, list):
+            for part in content:
+                kind = part.get("type") if isinstance(part, dict) else getattr(part, "type", None)
+                if kind == "refusal":
+                    value = (part.get("refusal") or part.get("text")) if isinstance(part, dict) else (
+                        getattr(part, "refusal", None) or getattr(part, "text", None)
+                    )
+                    return value.strip() if isinstance(value, str) and value.strip() else "Provider refusal"
+        return ""
 
     def _extract_response_text(self, response: Any) -> str:
         """Extract best-effort text across chat/completions provider variants."""
@@ -141,21 +153,17 @@ class AIService:
         first_choice = choices[0]
         message = getattr(first_choice, "message", None)
 
+        refusal = self._refusal(message)
+        if refusal:
+            return refusal
         content = getattr(message, "content", None)
         if isinstance(content, str) and content.strip():
             return content.strip()
         if isinstance(content, list):
-            text = self._extract_text_from_parts(content)
-            if text:
-                return text
+            return self._extract_text_from_parts(content)
 
-        # Some providers populate refusal text instead of content.
-        refusal = getattr(message, "refusal", None)
-        if isinstance(refusal, str) and refusal.strip():
-            return refusal.strip()
-
-        # Reasoning is deliberation, not an answer: never parse a choice from it.
-        # A reasoning-only reply falls through to the empty-response error.
+        if message is not None:
+            return ""
 
         # Defensive fallback for non-chat shape.
         choice_text = getattr(first_choice, "text", None)
@@ -183,21 +191,19 @@ class AIService:
     def _is_structured_output_unsupported(error: Exception) -> bool:
         """Return True when the provider rejects response_format/json_schema."""
         message = str(error).lower()
-        mentions_schema = any(
-            marker in message
-            for marker in ("response_format", "json_schema", "structured output", "structured outputs")
-        )
-        if not mentions_schema:
+        if getattr(error, "status_code", None) not in (None, 400, 422):
             return False
+        if any(term in message for term in ("invalid schema", "invalid json_schema", "invalid json schema",
+                                             "schema is invalid", "schema validation", "invalid_schema")):
+            return False
+        normalized = message.replace("'", "").replace('"', "").replace("`", "")
         return any(
-            marker in message
-            for marker in (
-                "unsupported",
-                "not support",
-                "not available",
-                "invalid",
-                "unrecognized",
-                "unknown parameter",
+            phrase in normalized
+            for feature in ("response_format", "json_schema", "structured output", "structured outputs")
+            for phrase in (
+                f"does not support {feature}", f"{feature} is not supported", f"{feature} not supported",
+                f"{feature} are not supported", f"unsupported {feature}", f"unknown parameter: {feature}",
+                f"unrecognized request argument supplied: {feature}",
             )
         )
 
@@ -231,32 +237,45 @@ class AIService:
         """
         if self.client is None:
             raise ProviderUnavailableError("Offline review mode")
+        events: list[Submission] = []
         attempt = retry_count
-        while True:
-            try:
-                # The deadline bounds one provider attempt. Local queueing and
-                # backoff stay outside it, and backoff releases the shared slot.
-                async with self.semaphore:
-                    async with asyncio.timeout(self.request_timeout):
-                        return await self._request_with_retries(model_name, prompt, system_prompt, params,
-                            attempt, response_schema=response_schema)
-            except _RetryAfter as retry:
-                delay = retry.delay
-            except TimeoutError as exc:
-                if attempt >= self.max_retries:
-                    raise QueryTimeoutError(
-                        f"Provider attempt exceeded the request deadline after {self.max_retries} retries"
-                    ) from exc
-                delay = self._backoff_delay(attempt)
-                logger.info("Request deadline reached - retrying after %ss (attempt %s/%s)...",
-                            delay, attempt + 1, self.max_retries)
-            await asyncio.sleep(delay)
-            attempt += 1
+        try:
+            while True:
+                try:
+                    async with self.semaphore:
+                        async with asyncio.timeout(self.request_timeout):
+                            return await self._request_with_retries(
+                                model_name, prompt, system_prompt, params, attempt,
+                                response_schema=response_schema, events=events,
+                            )
+                except _RetryAfter as retry:
+                    delay = retry.delay
+                except TimeoutError as exc:
+                    if events:
+                        events[-1].outcome = "timeout"
+                    if attempt >= self.max_retries:
+                        raise QueryTimeoutError(
+                            f"Provider attempt exceeded the request deadline after {self.max_retries} retries"
+                        ) from exc
+                    delay = self._backoff_delay(attempt)
+                await asyncio.sleep(delay)
+                attempt += 1
+        except (QueryExecutionError, asyncio.CancelledError) as exc:
+            if getattr(exc, "usage", None) is None:
+                metadata = ProviderUsage(
+                    usage_known=False, usage_status="unknown", transport_retries=attempt, submissions=events,
+                ).model_dump(exclude_none=True)
+                if isinstance(exc, QueryExecutionError):
+                    exc.usage = metadata
+                else:
+                    # Preserve asyncio's cancellation identity and message for the worker.
+                    vars(exc)["usage"] = metadata
+            raise
 
     async def _request_with_retries(
         self, model_name: str, prompt: str, system_prompt: str = "",
         params: dict[str, Any] | None = None, retry_count: int = 0, *,
-        response_schema: StructuredOutputSchema | None = None,
+        response_schema: StructuredOutputSchema | None = None, events: list[Submission],
     ) -> tuple[str, dict[str, Any]]:
         """Make one provider attempt; get_model_response owns retry and backoff."""
         # Any is confined to the provider SDK/JSON boundary and its optional metadata.
@@ -267,7 +286,7 @@ class AIService:
 
         try:
             # Build request parameters
-            request_params = {
+            request_params: dict[str, Any] = {
                 "model": model_name,
                 "temperature": params.get("temperature", 1.0),
                 "top_p": params.get("top_p", 1.0),
@@ -296,86 +315,95 @@ class AIService:
             if use_structured_output and response_schema is not None:
                 request_params["response_format"] = response_schema.as_response_format()
 
-            try:
-                response = await self.client.chat.completions.create(
-                    **request_params,
-                    messages=messages
+            # SDK overloads do not describe provider-specific response formats.
+            create: Any = self.client.chat.completions.create
+
+            async def submit(*, fallback: bool = False) -> Any:
+                event = Submission(
+                    sequence=len(events) + 1,
+                    purpose="fallback" if fallback else "structured" if use_structured_output else "text",
+                    outcome="error", usage_known=False, usage_status="unknown",
                 )
-            except Exception as api_error:
-                if use_structured_output and self._is_structured_output_unsupported(api_error):
-                    logger.info(
-                        "Structured outputs unsupported for %s; falling back to prompt-only JSON",
-                        model_name,
-                    )
-                    self.structured_output_support[model_name] = False
-                    request_params.pop("response_format", None)
-                    response = await self.client.chat.completions.create(
-                        **request_params,
-                        messages=messages,
-                    )
-                else:
-                    if "JSON" in str(api_error):
-                        logger.error("JSON parsing error - API may have returned HTML or empty response")
-                        logger.error("Model: %s, Retry count: %s", model_name, retry_count)
+                events.append(event)
+                try:
+                    return await create(**request_params, messages=messages)
+                except asyncio.CancelledError:
+                    event.outcome = "cancelled"
                     raise
+                except Exception as exc:
+                    status = getattr(exc, "status_code", None)
+                    if type(status) is int:
+                        event.status_code = status
+                    if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+                        event.outcome = "timeout"
+                    raise
+
+            try:
+                response = await submit()
+            except Exception as api_error:
+                if not use_structured_output or not self._is_structured_output_unsupported(api_error):
+                    raise
+                events[-1].outcome = "rejected"
+                events[-1].fallback_reason = "structured_output_unsupported"
+                self.structured_output_support[model_name] = False
+                request_params.pop("response_format", None)
+                response = await submit(fallback=True)
             else:
                 if use_structured_output:
                     self.structured_output_support[model_name] = True
 
             response_text = self._extract_response_text(response)
+            usage = getattr(response, "usage", None)
+            choice = (getattr(response, "choices", None) or [None])[0]
+            event = events[-1]
+            event.outcome = "returned" if response_text else "empty"
+            event.provider_response_id = getattr(response, "id", None)
+            event.provider_model = getattr(response, "model", None)
+            event.finish_reason = getattr(choice, "finish_reason", None)
+            raw_prompt = getattr(usage, "prompt_tokens", None)
+            raw_completion = getattr(usage, "completion_tokens", None)
+            prompt_tokens = raw_prompt if isinstance(raw_prompt, int) and not isinstance(raw_prompt, bool) and raw_prompt >= 0 else None
+            completion_tokens = raw_completion if isinstance(raw_completion, int) and not isinstance(raw_completion, bool) and raw_completion >= 0 else None
+            known = (prompt_tokens is not None, completion_tokens is not None)
+            event.prompt_tokens = prompt_tokens if prompt_tokens is not None else 0
+            event.completion_tokens = completion_tokens if completion_tokens is not None else 0
+            event.usage_known = all(known)
+            event.usage_status = "known" if all(known) else "partial" if any(known) else "unknown"
+            complete = all(known) and len(events) == 1
+            metadata = ProviderUsage(
+                prompt_tokens=event.prompt_tokens, completion_tokens=event.completion_tokens,
+                usage_known=complete, usage_status="known" if complete else "partial" if any(known) else "unknown",
+                provider_response_id=event.provider_response_id, provider_model=event.provider_model,
+                finish_reason=event.finish_reason, provider_refusal=bool(self._refusal(getattr(choice, "message", None))),
+                structured_output="response_format" in request_params, transport_retries=retry_count, submissions=events,
+            ).model_dump(exclude_none=True)
             if response_text:
-                usage = getattr(response, "usage", None)
-                first_choice = response.choices[0]
-                message = getattr(first_choice, "message", None)
-                usage_dict = {
-                    "prompt_tokens": (getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
-                    "completion_tokens": (getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
-                    "usage_known": usage is not None,
-                    "provider_response_id": getattr(response, "id", None),
-                    "provider_model": getattr(response, "model", None),
-                    "finish_reason": getattr(first_choice, "finish_reason", None),
-                    "provider_refusal": bool(getattr(message, "refusal", None)),
-                    "structured_output": "response_format" in request_params,
-                    "transport_retries": retry_count,
-                }
-                return response_text, usage_dict
-
-            raise InvalidModelOutputError(self._empty_response_error(response))
+                return response_text, metadata
+            empty = InvalidModelOutputError(self._empty_response_error(response))
+            empty.usage = metadata
+            raise empty
 
         except Exception as error:
-            await self._handle_error(
-                error,
-                model_name,
-                prompt,
-                system_prompt,
-                params,
-                retry_count,
-                response_schema=response_schema,
-            )
+            await self._handle_error(error, retry_count)
 
     async def _handle_error(
         self,
         error: Exception,
-        model_name: str,
-        prompt: str,
-        system_prompt: str,
-        params: dict[str, Any],
         retry_count: int,
-        response_schema: StructuredOutputSchema | None = None,
     ) -> NoReturn:
         """Handle errors with retry logic"""
         # Already classified as unusable model output; no transport retry applies.
         if isinstance(error, InvalidModelOutputError):
             raise error
 
-        logger.error("Error querying OpenRouter: %s", error)
+        logger.warning("Provider request failed (%s)", type(error).__name__)
 
         # Check for status code in error
         status_code = getattr(error, "status_code", None)
         error_msg = str(error)
         error_msg_lower = error_msg.lower()
 
-        if status_code:
+        if type(status_code) is int:
             # Retry on 429 (rate limit) or 5xx (server errors)
             should_retry = (
                 (status_code == 429 or status_code >= 500)
@@ -399,7 +427,9 @@ class AIService:
                 raise RateLimitError(
                     f"Rate limit exceeded after {self.max_retries} retries: {error_msg}"
                 )
-            if status_code in (402, 403):
+            if status_code == 403:
+                raise ModelPermissionError("Provider denied model access")
+            if status_code == 402:
                 raise QuotaError(f"Billing or quota issue: {error_msg}")
             if status_code == 401:
                 raise AuthenticationError(f"Invalid API key: {error_msg}")

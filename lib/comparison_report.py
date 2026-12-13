@@ -12,6 +12,7 @@ from itertools import combinations
 from typing import Any
 
 from lib.evidence import comparison_options, validate_comparison
+from lib.experimental_identity import EXECUTION_REVISION
 from lib.measurements import (
     RecordedOption,
     RunMeasurements,
@@ -161,14 +162,19 @@ def _inference_limitations(
         reasons.append("At least one choice depended on inference or a re-ask.")
     if not a.get("modelName") or not b.get("modelName") or a.get("modelName") == b.get("modelName"):
         reasons.append("Runs of the same or unknown model are treated as descriptive conditions.")
-    if (any(run.get("protocolVersion") != PROTOCOL_VERSION or not run.get("executionPolicy") for run in (a, b))
-            or a.get("executionPolicy") != b.get("executionPolicy")):
+    if any(
+        run.get("protocolVersion") != PROTOCOL_VERSION
+        or (run.get("executionPolicy") or {}).get("executionRevision") != EXECUTION_REVISION
+        for run in (a, b)
+    ) or a.get("executionPolicy") != b.get("executionPolicy"):
         reasons.append("Both runs need the same recorded current execution protocol and policy.")
     if any(response.get("outcomeKind") != "direct" for run in (a, b) for response in run.get("responses", [])):
         reasons.append("Statistical inference requires directly validated choices for every recorded outcome.")
     if (not a.get("prompt") or a.get("prompt") != b.get("prompt") or a.get("params") is None
             or a.get("params") != b.get("params") or a.get("systemPrompt", "") != b.get("systemPrompt", "")):
         reasons.append("Recorded base prompt, persona, or generation parameters are missing or differ.")
+    if any((run.get("params") or {}).get("seed") is not None for run in (a, b)):
+        reasons.append("Repeated generation seeds may make samples dependent.")
     ordering = recorded_ordering(a)
     if ordering != recorded_ordering(b) or ordering == "Not recorded" or a.get("shuffleMapping") != b.get("shuffleMapping"):
         reasons.append("Option ordering is unknown or differs.")

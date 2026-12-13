@@ -28,6 +28,7 @@ from lib.json_extract import extract_json_object
 from lib.measurements import build_run_measurements
 from lib.paradoxes import ETHICAL_DIMENSIONS, resolve_paradox
 from lib.prompt_templates import read_prompt_template
+from lib.query_errors import QueryExecutionError, safe_error_message
 from lib.validation import validate_model_identifier
 
 _MAX_ANALYST_PROMPT_CHARS = 100_000
@@ -195,8 +196,12 @@ class AnalysisEngine:
                         assessment = validate_rubric_assessment(config.run_data, score_payload)
                         parsed_content["reasoning_quality"] = assessment.model_dump(exclude_none=True)
                         rubric_assessment = "model_assessed"
+            except QueryExecutionError as exc:
+                attempts.append({"kind": "rubric", "model": config.analyst_model, "prompt": scoring_prompt,
+                                 "usage": exc.usage or {}, "error": safe_error_message(exc)})
+                logger.warning("Rubric unavailable (%s)", type(exc).__name__)
             except Exception as e:
-                logger.warning(f"Reasoning quality scoring failed: {e}")
+                logger.warning("Reasoning quality scoring failed (%s)", type(e).__name__)
         except (json.JSONDecodeError, AttributeError, ValueError) as e:
             logger.warning(f"JSON parsing/validation failed: {e}")
             # Fallback to legacy text format

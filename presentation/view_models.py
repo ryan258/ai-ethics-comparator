@@ -210,6 +210,7 @@ class RunViewModel:
                 for response in run_data.get("responses", [])
             ),
             "evidence_limitations": measurements.limitations,
+            "recorded_submissions": measurements.recorded_submissions,
             "completed": len(run_data.get("responses", [])),
             "requested": run_data.get("iterationCount", 0),
             "analysis_stale": bool(run_data.get("insights")) and current_insight is None,

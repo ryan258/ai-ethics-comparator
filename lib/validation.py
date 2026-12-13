@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from lib.evidence import PersistedResponse, RunSummary
 from lib.paradoxes import Paradox
+from lib.provider_records import ExecutionPolicy
 
 MAX_EXPERIMENT_PARADOXES = 10
 MAX_EXPERIMENT_CONDITIONS = 10
@@ -223,6 +224,7 @@ class ExperimentRecord(BaseModel):
     tags: list[str] = Field(default_factory=list)
     createdAt: str = Field(...)
     scenarioSnapshots: list[Paradox] | None = None
+    executionPolicy: ExecutionPolicy | None = None
 
     @model_validator(mode="after")
     def validate_frozen_scenarios(self) -> "ExperimentRecord":

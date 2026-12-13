@@ -8,6 +8,8 @@ from __future__ import annotations
 class QueryExecutionError(Exception):
     """Base exception for query execution failures."""
 
+    usage: dict[str, object] | None = None
+
 
 class RetryableQueryError(QueryExecutionError):
     """Base exception for failures that should be retried automatically."""
@@ -53,6 +55,10 @@ class ModelNotFoundError(QueryExecutionError):
     """The requested model is not available."""
 
 
+class ModelPermissionError(ModelNotFoundError):
+    """Access to this model is forbidden for the configured account."""
+
+
 class ProviderRefusedError(QueryExecutionError):
     """The provider rejected the request in a way that will not succeed on retry."""
 
@@ -68,14 +74,15 @@ class RunCancelledError(QueryExecutionError):
 def safe_error_message(exc: BaseException) -> str:
     """Map an exception to a message that is safe to persist or show a client.
 
-    Provider exceptions embed raw upstream response bodies. Those belong in the
-    server log, not in a stored run record or an HTTP response, so callers get
-    the category and the log keeps the detail.
+    Raw upstream response bodies can include private data. Return the category
+    and keep request details out of ordinary provider error logs.
     """
     if isinstance(exc, AuthenticationError):
         return "The provider rejected the API key."
     if isinstance(exc, QuotaError):
-        return "Insufficient API credits for this model."
+        return "Provider quota or credits exhausted. Check the account before continuing."
+    if isinstance(exc, ModelPermissionError):
+        return "The provider denied access to this model."
     if isinstance(exc, ModelNotFoundError):
         return "The selected model is not available."
     if isinstance(exc, RateLimitError):

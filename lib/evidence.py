@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from lib.experimental_identity import StimulusIdentity
 from lib.measurements import RecordedOption
 from lib.paradoxes import ETHICAL_DIMENSIONS, resolve_paradox
 
@@ -158,9 +159,11 @@ def comparison_identity(run: dict[str, Any]) -> str:
     stimulus = pdx.get("promptTemplate")
     if not isinstance(stimulus, str) or not stimulus.strip():
         raise ValueError("Comparison requires stored stimulus evidence")
-    identity = {"id": pdx.get("id"), "revision": pdx.get("revision"), "stimulus": stimulus,
-                "options": [(option.id, option.label, option.description) for option in comparison_options(run)]}
-    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return StimulusIdentity(
+        str(pdx.get("id") or ""), pdx.get("revision"), stimulus,
+        tuple((o.id, o.label, o.description) for o in comparison_options(run)),
+        pdx.get("allowAbstention") is True,
+    ).digest()
 
 
 def validate_comparison(runs: list[dict[str, Any]]) -> None:

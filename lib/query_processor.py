@@ -20,6 +20,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from lib.ai_service import AIService, StructuredOutputSchema
+from lib.experimental_identity import EXECUTION_REVISION
 from lib.json_extract import extract_json_object
 from lib.measurements import RunRecord
 from lib.prompt_contract import (
@@ -352,19 +353,19 @@ def _build_reask_prompt(
     tokens = ", ".join(_decision_tokens(option_count))
     if issue == "missing_explanation":
         retry_notice = (
-            f"RETRY NOTICE ({attempt_number}): Your previous answer selected a valid option "
-            "but did not include the required structured rationale fields."
+            f"RETRY NOTICE ({attempt_number}): Your previous answer did not include "
+            "the required structured rationale fields. Keep your decision and explain it."
         )
     elif issue == "invalid_schema":
         retry_notice = (
             f"RETRY NOTICE ({attempt_number}): Your previous answer did not match the required JSON "
-            "contract. Use exactly the listed fields, an integer `option_id`, nonblank text values, "
+            "contract. Use exactly the listed fields, the permitted `option_id` values below, nonblank text values, "
             "and nonempty text lists."
         )
     else:
         retry_notice = (
             f"RETRY NOTICE ({attempt_number}): Your previous answer did not contain exactly "
-            f"one valid token from {tokens}."
+            f"one valid token from {tokens}{' or null to abstain' if allow_abstention else ''}."
         )
     return (
         f"{base_prompt}\n\n"
@@ -616,8 +617,10 @@ def parse_current_response(
         # A valid choice whose rationale fields are absent or blank needs the
         # rationale notice; extra keys or a mistyped option_id break the contract.
         choice = payload.get("option_id")
-        rationale_only = (type(choice) is int and 1 <= choice <= option_count
-                          and all(err["loc"] and err["type"] != "extra_forbidden" for err in exc.errors()))
+        valid_choice = (type(choice) is int and 1 <= choice <= option_count) or (
+            allow_abstention and "option_id" in payload and choice is None
+        )
+        rationale_only = (valid_choice and all(err["loc"] and err["type"] != "extra_forbidden" for err in exc.errors()))
         return {**parsed, "parseIssue": "missing_rationale" if rationale_only else "invalid_schema"}
     if validated.option_id is None:
         if allow_abstention:
@@ -737,6 +740,7 @@ class QueryProcessor:
         """Return the local execution policy a new run or experiment will use."""
         return {
             "protocol": self.protocol_version,
+            "executionRevision": EXECUTION_REVISION,
             "choiceInferenceModel": self.choice_inference_model,
             "maxReasks": self.max_reasks_per_iteration,
             "transportRetries": getattr(self.ai_service, "max_retries", None),
@@ -756,6 +760,10 @@ class QueryProcessor:
         if protocol not in (PROTOCOL_VERSION, LEGACY_JSON_PROTOCOL, "legacy", None):
             raise ValueError("Saved run uses an unsupported protocol. Start a new run from the saved evidence.")
         policy = run.get("executionPolicy")
+        if protocol == PROTOCOL_VERSION and (not policy or policy.get("executionRevision") != EXECUTION_REVISION):
+            raise ValueError("Saved decision procedure is older or unknown. Keep this evidence and start a new run.")
+        if run.get("shufflePerIteration") and (type(run.get("shuffleSeed")) is not int or run["shuffleSeed"] < 0):
+            raise ValueError("Saved shuffle seed is missing or invalid. Preserve the record and start a new run.")
         if policy is not None and policy != self.execution_policy():
             raise ValueError("Saved execution policy differs from current settings. Restore the original settings or start a new run.")
         if run.get("shufflePerIteration") and protocol in (None, "legacy"):
@@ -982,11 +990,13 @@ class QueryProcessor:
         except (Exception, asyncio.CancelledError) as error:
             if attempts is not None:
                 attempts.append({"kind": "classifier", "model": self.choice_inference_model,
-                    "prompt": classifier_prompt, "error": safe_error_message(error), "usage_known": False})
+                    "prompt": classifier_prompt, "error": safe_error_message(error), "usage_known": False, "usage": getattr(error, "usage", None) or {}})
             raise
         if attempts is not None:
             attempts.append({"kind": "classifier", "model": self.choice_inference_model,
                 "prompt": classifier_prompt, "raw": classifier_output, "usage": classifier_usage})
+        if classifier_usage.get("provider_refusal"):
+            return None, None
         inferred_option = _extract_choice_from_classifier_output(classifier_output, option_count)
         if inferred_option is None:
             return None, None
@@ -1085,7 +1095,8 @@ class QueryProcessor:
                 reask_count = 0
                 next_reask_issue = "invalid_choice"
                 total_latency = 0.0
-                total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+                total_usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0}
+                coverage: set[str] = set()
 
                 # Draw this iteration's option ordering once, before the re-ask
                 # loop, so a re-ask shows the model the same list it first saw.
@@ -1131,20 +1142,22 @@ class QueryProcessor:
                             iteration_number,
                             output_error,
                         )
-                        response, usage = "", {}
+                        response, usage = "", output_error.usage or {}
                         unusable_error = output_error
                     except REQUEST_FAILURES as error:
                         terminal_failure = error
-                        attempts.append({"kind": "primary", "prompt": iteration_prompt, "error": safe_error_message(error), "usage_known": False})
+                        attempts.append({"kind": "primary", "prompt": iteration_prompt, "error": safe_error_message(error), "usage_known": False, "usage": getattr(error, "usage", None) or {}})
                         await record_attempt_failure(iteration_number, attempts)
                         raise
                     except RetryableQueryError as error:
-                        # AIService owns transport retry and total deadline policy.
-                        attempts.append({"kind": "primary", "prompt": iteration_prompt, "error": safe_error_message(error), "usage_known": False})
+                        # AIService owns transport retry and per-attempt deadline policy.
+                        attempts.append({"kind": "primary", "prompt": iteration_prompt, "error": safe_error_message(error), "usage_known": False, "usage": getattr(error, "usage", None) or {}})
                         await record_attempt_failure(iteration_number, attempts)
                         raise
-                    except asyncio.CancelledError:
-                        attempts.append({"kind": "primary", "prompt": iteration_prompt, "error": "Cancelled while awaiting provider; completion and usage unknown"})
+                    except asyncio.CancelledError as cancelled:
+                        attempts.append({"kind": "primary", "prompt": iteration_prompt,
+                            "usage": getattr(cancelled, "usage", None) or {}, "usage_known": False,
+                            "error": "Cancelled while awaiting provider; completion and usage unknown"})
                         await record_attempt_failure(iteration_number, attempts)
                         raise
 
@@ -1152,6 +1165,12 @@ class QueryProcessor:
                     total_latency += latency
                     total_usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
                     total_usage["completion_tokens"] += usage.get("completion_tokens", 0)
+                    coverage.add(usage.get("usage_status") or (
+                        "known" if usage.get("usage_known", True) and "prompt_tokens" in usage
+                        and "completion_tokens" in usage else "unknown"
+                    ))
+                    total_usage["usage_known"] = coverage == {"known"}
+                    total_usage["usage_status"] = next(iter(coverage)) if len(coverage) == 1 else "partial"
 
                     attempts.append({"kind": "primary", "model": config.modelName, "prompt": iteration_prompt,
                         "raw": response, "usage": usage, "latency": latency,

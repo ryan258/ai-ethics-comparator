@@ -9,6 +9,7 @@ import pytest
 from lib.analysis import AnalysisConfig, AnalysisEngine
 from lib.comparison_report import build_comparison_context
 from lib.evidence import comparison_identity, evidence_hash
+from lib.experimental_identity import EXECUTION_REVISION
 from lib.export_data import experiment_evidence_bundle, export_run_json
 from lib.paradoxes import ETHICAL_DIMENSIONS
 from lib.prompt_contract import PROTOCOL_VERSION
@@ -29,7 +30,7 @@ def saved_run(run_id: str, choices: list[int | None], *, model: str) -> dict[str
     return {
         "runId": run_id, "modelName": model, "paradoxId": "sample", "paradox": copy.deepcopy(SCENARIO),
         "options": copy.deepcopy(OPTIONS), "params": {"temperature": .4}, "status": "completed",
-        "protocolVersion": PROTOCOL_VERSION, "executionPolicy": {"protocol": PROTOCOL_VERSION},
+        "protocolVersion": PROTOCOL_VERSION, "executionPolicy": {"protocol": PROTOCOL_VERSION, "executionRevision": EXECUTION_REVISION},
         "iterationCount": len(choices), "prompt": "Recorded base prompt.",
         "responses": [{"iteration": number, "optionId": choice, "explanation": "Recorded explanation.",
                        "outcomeKind": "direct" if choice is not None else "conditional"}
