@@ -375,6 +375,8 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         storage = RunStorage(str(config.results_path))
         experiment_storage = ExperimentStorage(str(storage.results_root.parent / "experiments"))
 
+        if provider_ready and config.AI_CHOICE_INFERENCE_ENABLED and not config.ANALYST_MODEL:
+            logger.warning("Set ANALYST_MODEL to use AI choice inference.")
         query_processor = QueryProcessor(
             ai_service,
             concurrency_limit=config.AI_CONCURRENCY_LIMIT,
@@ -420,7 +422,6 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         app_instance.title = config.APP_NAME
         app_instance.version = config.VERSION
         logger.info("Starting %s v%s", config.APP_NAME, config.VERSION)
-        templates.env.globals["available_models"] = config.AVAILABLE_MODELS
         templates.env.globals["provider_ready"] = provider_ready
         services = app_instance.state.services
         services.experiment_runner.task_tracker = lambda run_id, coro: _track_run_task(app_instance, run_id, coro, child=True)
@@ -567,7 +568,6 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                 "paradoxes": paradoxes,
                 "ethical_dimensions": ETHICAL_DIMENSIONS,
                 "scenario_families": SCENARIO_FAMILIES,
-                "models": config.AVAILABLE_MODELS,
                 "default_model": config.DEFAULT_MODEL,
                 "recent_run_contexts": recent_run_contexts,
                 "page": max(1, page), "search": search,
@@ -597,8 +597,8 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
 
         try:
             paradoxes = load_paradoxes(services.paradoxes_path)
-            # Retrieve existing experiments
             experiments = await services.experiment_storage.list_experiments()
+            records = await services.storage.list_runs()
         except Exception as exc:
             logger.error("Failed to load laboratory data: %s", exc)
             raise HTTPException(
@@ -606,6 +606,12 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                 detail="Failed to load laboratory data. Please check server logs.",
             ) from exc
 
+        fingerprint_models = sorted({
+            model for record in records
+            if not record.get("recoveryError")
+            and isinstance(model := record.get("modelName"), str)
+            and model != "Unknown" and MODEL_NAME_PATTERN.fullmatch(model)
+        }, key=str.casefold)
         return services.templates.TemplateResponse(
             request,
             "experiments.html",
@@ -613,8 +619,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                 "paradoxes": paradoxes,
                 "ethical_dimensions": ETHICAL_DIMENSIONS,
                 "scenario_families": SCENARIO_FAMILIES,
-                "models": config.AVAILABLE_MODELS,
-                "default_model": config.DEFAULT_MODEL,
+                "fingerprint_models": fingerprint_models,
                 "experiments": experiments,
                 "max_iterations": config.MAX_ITERATIONS,
                 "default_iterations": min(DEFAULT_ITERATIONS, config.MAX_ITERATIONS),

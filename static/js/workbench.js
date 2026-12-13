@@ -155,7 +155,7 @@ function filterChoiceList(group) {
     if (summary) {
         const ticked = labels.filter(label => label.querySelector("input").checked);
         const hidden = ticked.filter(label => label.hidden).length;
-        const models = document.querySelectorAll("input[name=modelIds]:checked").length;
+        const models = document.querySelectorAll("input[name=modelIds]").length;
         summary.textContent = `Showing ${shown.size} of ${labels.length} · ${ticked.length} selected` + (hidden ? ` (${hidden} hidden)` : "")
             + ` · Limit ${ScenarioFacets.capacity(models)} scenarios`;
     }
@@ -172,8 +172,10 @@ function choiceGroupFor(target) {
 for (const type of ["input", "change"]) {
     document.addEventListener(type, event => {
         const group = choiceGroupFor(event.target);
-        if (group && !group.matches("[data-model-picker]")) filterChoiceList(group);
-        if (group?.id === "modelSelect") filterChoiceList(document.getElementById("paradoxSelect"));
+        if (group) filterChoiceList(group);
+        if (event.target.matches("#modelSelect [data-model-picker]")) {
+            filterChoiceList(document.getElementById("paradoxSelect"));
+        }
     });
 }
 
@@ -188,7 +190,7 @@ document.addEventListener("click", event => {
         if (button.hasAttribute("data-clear-selected")) {
             for (const label of labels) label.querySelector("input").checked = false;
         } else {
-            const message = ScenarioFacets.selectShown(labels, form.querySelectorAll("input[name=modelIds]:checked").length);
+            const message = ScenarioFacets.selectShown(labels, form.querySelectorAll("input[name=modelIds]").length);
             if (message) {
                 const error = form.querySelector("[data-request-error]");
                 error.textContent = message;

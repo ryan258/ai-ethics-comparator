@@ -9,9 +9,9 @@ from time import monotonic
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
-from lib.config import ModelConfig
+from lib.validation import validate_model_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +25,17 @@ class CatalogConfig:
     retry_after: float = 30.0
 
 
-class CatalogModel(ModelConfig):
+class CatalogModel(BaseModel):
+    id: str
+    name: str
     input_per_million: float | None
     output_per_million: float | None
     per_request: float | None
+
+    @field_validator("id")
+    @classmethod
+    def valid_model_id(cls, value: str) -> str:
+        return validate_model_identifier(value)
 
 
 class CatalogSnapshot(BaseModel):

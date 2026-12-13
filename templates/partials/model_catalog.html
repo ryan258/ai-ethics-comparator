@@ -1,11 +1,23 @@
-{% macro catalog_controls(online) %}
-{% if online %}
-<div class="model-catalog-controls">
-    <span data-catalog-status role="status">Loading OpenRouter models and prices…</span>
-    <button type="button" data-catalog-refresh>Refresh prices</button>
+{% macro model_picker(id, label, name, online, initial="", multiple=false) %}
+<div class="model-picker" data-model-picker>
+    <label for="{{ id }}">{{ label }}</label>
+    <div class="model-picker-controls">
+        <input id="{{ id }}" type="search" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="200"
+               {% if name %}name="{{ name }}" value="{{ initial or '' }}" required{% endif %}
+               data-model-filter aria-describedby="{{ id }}-help"
+               {% if online %}role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ id }}-suggestions"{% endif %}
+               placeholder="{{ 'Model name or ID' if online else 'provider/model-id' }}">
+        {% if multiple %}<button type="button" data-model-add>Add model</button>{% endif %}
+    </div>
+    {% if online %}
+    <ul id="{{ id }}-suggestions" class="model-suggestions" role="listbox" aria-label="OpenRouter models" hidden></ul>
+    {% endif %}
+    <p class="field-note" id="{{ id }}-help">{{ 'USD per million input and output tokens.' if online else 'Enter the exact OpenRouter model ID to plan offline.' }}</p>
+    <p data-model-status role="status"></p>
+    {% if online %}<div class="model-catalog-controls">
+        <span class="field-note" data-catalog-status role="status"></span>
+        <button type="button" data-catalog-refresh>Refresh prices</button>
+    </div>{% endif %}
+    {% if multiple %}<ul class="selected-models" data-model-selected aria-label="Selected models"></ul>{% endif %}
 </div>
-<p class="field-note">Listed rates in USD per million input and output tokens. Actual charges depend on usage.</p>
-{% else %}
-<p class="field-note">Configured models are available for offline setup.</p>
-{% endif %}
 {% endmacro %}

@@ -1,3 +1,4 @@
+{% from "partials/model_catalog.html" import model_picker %}
 <div class="analysis-content">
   <div class="dashboard-card" style="border-color: var(--accent-danger); color: var(--accent-danger); text-align: center; padding: 2rem;">
     <h3 style="margin-bottom: 1rem; border-color: var(--accent-danger);">analysis failed</h3>
@@ -7,30 +8,18 @@
       Try switching to a different model or check your API limits.
     </div>
 
-    <div class="analysis-input-group" style="margin-bottom: 0;">
-      <label for="retry-model-{{ run_id }}" class="analysis-input-label" style="color: var(--text-color);">Try Another Model:</label>
-      <input
-        type="text"
-        name="analyst_model"
-        id="retry-model-{{ run_id }}"
-        value="{{ model }}"
-        class="analysis-input-field"
-        style="border-color: var(--accent-danger);"
-      />
-    </div>
-
-    <button
-      class="btn btn-primary"
-      hx-post="/api/runs/{{ run_id }}/analyze"
-      hx-include="#retry-model-{{ run_id }}"
-      hx-target="#analysis-content-{{ run_id }}"
-      hx-swap="innerHTML"
-      hx-indicator="#retry-loading-{{ run_id }}"
-    >
-      Retry Analysis
-    </button>
+    {% if provider_ready|default(true) %}
+    <form hx-post="/api/runs/{{ run_id }}/analyze" hx-disabled-elt="find button[type=submit]"
+          hx-sync="closest .analysis-modal:drop" hx-target="#analysis-content-{{ run_id }}"
+          hx-swap="innerHTML" hx-indicator="#retry-loading-{{ run_id }}">
+      <div class="analysis-input-group">
+        {{ model_picker("retry-model-" ~ run_id, "Analyst model", "analyst_model", true, model) }}
+      </div>
+      <button type="submit" class="btn btn-primary">Retry Analysis</button>
+    </form>
     <div id="retry-loading-{{ run_id }}" class="htmx-indicator" style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-color);">
       Retrying...
     </div>
+    {% endif %}
   </div>
 </div>

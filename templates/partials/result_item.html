@@ -1,4 +1,5 @@
 {% from "brand/macros.html" import glyph %}
+{% from "partials/model_catalog.html" import model_picker %}
 <div class="result-item" id="run-{{ ctx.run_id }}"
      hx-get="/fragments/runs/{{ ctx.run_id }}" hx-trigger="refresh{% if ctx.status == 'running' %}, every 2s{% endif %}" hx-swap="outerHTML">
   <p role="status" data-poll-status></p>
@@ -198,31 +199,14 @@
       <div class="empty-state">
         <p class="empty-state-text">No analysis generated yet.</p>
 
-        <div class="analysis-input-group">
-          <label
-            for="analystModel-{{ ctx.run_id }}"
-            class="analysis-input-label"
-            >Analyst Model</label
-          >
-          <select name="analyst_model" id="analystModel-{{ ctx.run_id }}" class="analysis-input-field">
-            {% for model in available_models|default([]) %}<option value="{{ model.id }}" {% if model.id == ctx.config_analyst_model %}selected{% endif %}>{{ model.name or model.id }}</option>{% endfor %}
-            {% if ctx.config_analyst_model and ctx.config_analyst_model not in (available_models|default([])|map(attribute='id')|list) %}<option value="{{ ctx.config_analyst_model }}" selected>{{ ctx.config_analyst_model }}</option>{% endif %}
-          </select>
-          <div class="analysis-input-help">
-            Override the default analyst model if desired.
+        <form hx-post="/api/runs/{{ ctx.run_id }}/analyze" hx-disabled-elt="find button[type=submit]"
+              hx-sync="closest .analysis-modal:drop" hx-target="#analysis-content-{{ ctx.run_id }}"
+              hx-swap="innerHTML" hx-indicator="#loading-{{ ctx.run_id }}">
+          <div class="analysis-input-group">
+            {{ model_picker("analystModel-" ~ ctx.run_id, "Analyst model", "analyst_model", true, ctx.config_analyst_model|default(none)) }}
           </div>
-        </div>
-
-        <button
-          class="btn btn-primary"
-          hx-post="/api/runs/{{ ctx.run_id }}/analyze" hx-disabled-elt="this" hx-sync="closest .analysis-modal:drop"
-          hx-include="#analystModel-{{ ctx.run_id }}"
-          hx-target="#analysis-content-{{ ctx.run_id }}"
-          hx-swap="innerHTML"
-          hx-indicator="#loading-{{ ctx.run_id }}"
-        >
-          Generate Ethical Analysis
-        </button>
+          <button type="submit" class="btn btn-primary">Generate Ethical Analysis</button>
+        </form>
         <div
           id="loading-{{ ctx.run_id }}"
           class="htmx-indicator manual-analyze-btn"
