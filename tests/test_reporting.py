@@ -590,7 +590,6 @@ def test_export_route_returns_503_when_pptx_dependency_missing(monkeypatch, tmp_
         OPENROUTER_API_KEY="test/dummy-key",
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
-        AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
     )
@@ -617,7 +616,6 @@ def test_export_route_returns_pptx_when_generator_is_available(monkeypatch, tmp_
         OPENROUTER_API_KEY="test/dummy-key",
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
-        AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
     )

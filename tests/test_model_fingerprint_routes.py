@@ -30,6 +30,18 @@ def test_fingerprint_api_accepts_model_id_with_path_segments(client) -> None:
     assert response.json()["modelName"] == "test/model"
 
 
+def test_fingerprint_picker_uses_models_from_saved_runs(client) -> None:
+    storage = client.app.state.services.storage
+    client.portal.call(storage.create_run, "archived/model", {
+        "modelName": "archived/model", "paradoxId": "past",
+        "responses": [], "summary": {},
+    })
+
+    html = client.get("/experiments").text
+    assert '<option value="archived/model">archived/model</option>' in html
+    assert '<option value="test/model">' not in html
+
+
 def test_html_report_route_returns_generic_service_unavailable_when_generator_is_missing(client, monkeypatch) -> None:
     services = client.app.state.services
 

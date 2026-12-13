@@ -121,3 +121,75 @@ test("preview survives browsing but changes to experimental inputs invalidate it
         assert.equal(detail.parameters.title, "Scenario One");
     }
 });
+
+test("autocomplete shows catalog prices, adds models by keyboard and restores saved IDs", async () => {
+    const {document, load, context} = setup();
+
+    function element() {
+        const handlers = {};
+        const attributes = new Map();
+        return {
+            children: [], dataset: {}, value: "", textContent: "",
+            addEventListener(type, handler) { handlers[type] = handler; },
+            dispatchEvent(event) { handlers[event.type]?.(event); },
+            setAttribute(name, value) { attributes.set(name, value); },
+            getAttribute(name) { return attributes.get(name); },
+            removeAttribute(name) { attributes.delete(name); },
+            replaceChildren(...children) { this.children = children; },
+            append(...children) { this.children.push(...children); },
+            focus() {}, scrollIntoView() {},
+        };
+    }
+    const field = element(), list = element(), selected = element(), picker = element();
+    list.id = "model-suggestions";
+    const parts = {
+        "[data-model-filter]": field,
+        "[role=listbox]": list,
+        "[data-model-status]": element(),
+        "[data-model-selected]": selected,
+        "[data-catalog-refresh]": element(),
+        "[data-catalog-status]": element(),
+    };
+    picker.querySelector = selector => parts[selector];
+    document.querySelectorAll = () => [picker];
+    document.createElement = element;
+    context.Event = class { constructor(type) { this.type = type; } };
+    let requests = 0;
+    context.fetch = async url => {
+        assert.equal(url, "/api/models/catalog");
+        requests++;
+        return {ok: true, json: async () => ({
+            status: "live", fetched_at: "2026-12-12T00:00:00Z",
+            models: [
+                {id: "test/cheaper:free", name: "Cheaper model", input_per_million: 0, output_per_million: 0},
+                {id: "test/other", name: "Other model", input_per_million: 2, output_per_million: 4},
+            ],
+        })};
+    };
+
+    load("model-catalog.js");
+    assert.equal(requests, 0);
+    field.dispatchEvent({type: "focus"});
+    field.value = "cheaper";
+    field.dispatchEvent({type: "input"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, 1);
+    assert.equal(list.children.length, 1);
+    assert.equal(list.children[0].children[0].children[0].textContent, "$0 in · $0 out per 1M tokens");
+    let prevented = 0;
+    const key = key => field.dispatchEvent({type: "keydown", key, preventDefault() { prevented++; }});
+    key("ArrowDown");
+    assert.equal(field.getAttribute("aria-activedescendant"), "model-suggestions-0");
+    key("Enter");
+    assert.equal(prevented, 2);
+    assert.equal(field.getAttribute("aria-expanded"), "false");
+    assert.equal(selected.children[0].children[0].name, "modelIds");
+    assert.equal(selected.children[0].children[0].value, "test/cheaper:free");
+
+    picker.dispatchEvent({type: "model-picker:restore", detail: ["retired/model", "retired/model"]});
+    assert.equal(selected.children.length, 1);
+    assert.equal(selected.children[0].children[0].value, "retired/model");
+    assert.equal(selected.children[0].children[1].children[0].textContent, "Price unavailable");
+    selected.children[0].children[2].dispatchEvent({type: "click"});
+    assert.equal(selected.children.length, 0);
+});

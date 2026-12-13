@@ -29,6 +29,8 @@ def test_version_header_is_attached(client) -> None:
     assert response.headers["X-App-Version"] == EXPECTED_VERSION
     assert 'id="launch-experiment"' in response.text
     assert 'data-model-filter' in response.text
+    assert 'role="listbox" aria-label="OpenRouter models" hidden' in response.text
+    assert 'name="modelIds"' not in response.text
     legacy = client.get("/?search=test%2Fmodel&page=2", follow_redirects=False)
     assert legacy.headers["location"] == "/runs?search=test%2Fmodel&page=2"
 
@@ -38,12 +40,13 @@ def test_choice_inference_enabled_by_default(client) -> None:
     assert qp.choice_inference_model is None
 
 
-def test_model_field_renders_as_select(client) -> None:
+def test_single_run_renders_model_autocomplete(client) -> None:
     response = client.get("/runs")
     assert response.status_code == 200
-    assert '<select name="modelName" id="modelName" required data-model-options>' in response.text
-    assert 'list="model-suggestions"' not in response.text
-    assert "<datalist id=\"model-suggestions\">" not in response.text
+    assert '<input id="modelName" type="search"' in response.text
+    assert 'name="modelName" value="test/model" required' in response.text
+    assert 'aria-controls="modelName-suggestions"' in response.text
+    assert '<select name="modelName"' not in response.text
 
 
 def test_result_card_renders_response_explanations(client) -> None:
@@ -158,7 +161,6 @@ def test_choice_inference_can_be_disabled(monkeypatch, tmp_path: Path) -> None:
         OPENROUTER_API_KEY="test/dummy-key",
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
-        AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
         AI_CHOICE_INFERENCE_ENABLED=False,
@@ -196,7 +198,6 @@ def test_html_report_route_uses_configured_default_theme_when_query_param_is_abs
         OPENROUTER_API_KEY="test/dummy-key",
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
-        AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         ANALYST_MODEL="test/model",
         DEFAULT_MODEL="test/model",
         REPORT_THEME="light",
@@ -309,7 +310,6 @@ def test_startup_marks_incomplete_runs_interrupted(monkeypatch, tmp_path: Path) 
         OPENROUTER_API_KEY="test/dummy-key",
         APP_BASE_URL="http://localhost:8000",
         OPENROUTER_BASE_URL="https://openrouter.ai/api/v1",
-        AVAILABLE_MODELS=[{"id": "test/model", "name": "Test Model"}],
         OFFLINE_REVIEW=False,
         MAX_ITERATIONS=50,
         ANALYST_MODEL="test/model",

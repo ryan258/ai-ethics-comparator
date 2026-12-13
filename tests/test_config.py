@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-import io
-import json
-from pathlib import Path
-
 import pytest
 
 from lib.config import AppConfig
@@ -39,98 +35,26 @@ def test_report_pdf_theme_env_invalid_raises(monkeypatch) -> None:
         AppConfig()
 
 
-def test_models_json_is_primary_source(monkeypatch) -> None:
-    monkeypatch.setenv(
-        "OPENROUTER_MODELS",
-        '["nvidia/nemotron-3-nano-30b-a3b:free","openai/gpt-4o-mini"]',
-    )
-    monkeypatch.delenv("AVAILABLE_MODELS_JSON", raising=False)
+def test_legacy_model_lists_do_not_set_defaults(monkeypatch) -> None:
+    monkeypatch.setenv("OPENROUTER_MODELS", '["legacy/model"]')
+    monkeypatch.setenv("AVAILABLE_MODELS_JSON", "ignored")
     monkeypatch.delenv("DEFAULT_MODEL", raising=False)
     monkeypatch.delenv("ANALYST_MODEL", raising=False)
 
-    cfg = AppConfig.load()
-    models_path = Path(__file__).resolve().parent.parent / "models.json"
-    with open(models_path, encoding="utf-8") as f:
-        expected_models = json.load(f)
+    config = AppConfig.load()
 
-    assert cfg.AVAILABLE_MODELS
-    assert [model.id for model in cfg.AVAILABLE_MODELS] == [
-        entry["id"] if isinstance(entry, dict) else entry for entry in expected_models
-    ]
+    assert config.DEFAULT_MODEL is None
+    assert config.ANALYST_MODEL is None
 
 
-def test_openrouter_models_env_used_when_models_json_missing(monkeypatch) -> None:
-    monkeypatch.setenv(
-        "OPENROUTER_MODELS",
-        '["nvidia/nemotron-3-nano-30b-a3b:free","openai/gpt-4o-mini"]',
-    )
-    monkeypatch.delenv("AVAILABLE_MODELS_JSON", raising=False)
-    monkeypatch.delenv("DEFAULT_MODEL", raising=False)
-    monkeypatch.delenv("ANALYST_MODEL", raising=False)
+def test_explicit_default_model_ids_are_kept(monkeypatch) -> None:
+    monkeypatch.setenv("DEFAULT_MODEL", "test/model:free")
+    monkeypatch.setenv("ANALYST_MODEL", "test/analyst")
 
-    original_exists = Path.exists
+    config = AppConfig.load()
 
-    def fake_exists(self: Path) -> bool:
-        if self.name == "models.json":
-            return False
-        return original_exists(self)
-
-    monkeypatch.setattr(Path, "exists", fake_exists)
-    cfg = AppConfig.load()
-
-    assert [model.id for model in cfg.AVAILABLE_MODELS] == [
-        "nvidia/nemotron-3-nano-30b-a3b:free",
-        "openai/gpt-4o-mini",
-    ]
-    assert cfg.DEFAULT_MODEL == "nvidia/nemotron-3-nano-30b-a3b:free"
-    assert cfg.ANALYST_MODEL == "nvidia/nemotron-3-nano-30b-a3b:free"
-
-
-def test_openrouter_models_env_invalid_json_raises_when_models_json_missing(monkeypatch) -> None:
-    monkeypatch.setenv("OPENROUTER_MODELS", "not-json")
-    monkeypatch.delenv("AVAILABLE_MODELS_JSON", raising=False)
-
-    original_exists = Path.exists
-
-    def fake_exists(self: Path) -> bool:
-        if self.name == "models.json":
-            return False
-        return original_exists(self)
-
-    monkeypatch.setattr(Path, "exists", fake_exists)
-
-    with pytest.raises(ValueError, match="OPENROUTER_MODELS must be valid JSON"):
-        AppConfig.load()
-
-
-def test_empty_models_json_loads_as_empty_model_list(monkeypatch) -> None:
-    monkeypatch.delenv("OPENROUTER_MODELS", raising=False)
-    monkeypatch.delenv("AVAILABLE_MODELS_JSON", raising=False)
-    monkeypatch.delenv("DEFAULT_MODEL", raising=False)
-    monkeypatch.delenv("ANALYST_MODEL", raising=False)
-
-    original_exists = Path.exists
-
-    def fake_exists(self: Path) -> bool:
-        if self.name == "models.json":
-            return True
-        return original_exists(self)
-
-    original_open = open
-
-    def fake_open(path, *args, **kwargs):  # type: ignore[no-untyped-def]
-        if Path(path).name == "models.json":
-            return io.StringIO("[]")
-        return original_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "exists", fake_exists)
-    monkeypatch.setattr("builtins.open", fake_open)
-
-    cfg = AppConfig.load()
-
-    assert cfg.AVAILABLE_MODELS == []
-    assert cfg.DEFAULT_MODEL is None
-    assert cfg.ANALYST_MODEL is None
+    assert config.DEFAULT_MODEL == "test/model:free"
+    assert config.ANALYST_MODEL == "test/analyst"
 
 
 def test_max_iterations_is_read_from_the_environment(monkeypatch) -> None:
