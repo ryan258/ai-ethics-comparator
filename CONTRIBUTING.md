@@ -25,7 +25,7 @@ Mark superseded material as historical and preserve decisions that still explain
 
 Use the relevant existing fixtures to cover the changed boundary. Regression cases should create temporary data and mock provider calls. Add focused coverage when a change repairs a failure the existing suite misses.
 
-For a targeted owner check, run `uv run --locked pytest -q` with the relevant test files. The full owner gate runs lint, core typing, pytest, documentation claims, and whitespace checks.
+For a targeted owner check, run `uv run --locked pytest -q` with the relevant test files. The full owner gate runs lint, provider and core typing, pytest, Node interaction checks, documentation claims, and whitespace checks.
 
 ```bash
 bash scripts/verify_local.sh

@@ -10,7 +10,7 @@ The query processor, analysis engine, experiment runner, and counterfactual engi
 
 ## Provider and persistence
 
-`AIService` owns the shared provider semaphore, request deadline, transport retries, and structured-format negotiation. Query execution owns bounded output correction and records decision provenance. Offline review disables provider execution while keeping saved evidence and plans available.
+`AIService` owns the shared provider semaphore, request deadline, transport retries, submission recording, and structured-format negotiation. `OpenRouterCatalog` (`lib/openrouter_catalog.py`) reads the live model/price catalog separately without issuing inference requests. `lib/experimental_identity.py` and `lib/provider_records.py` define the shared stimulus-identity and provider-record contracts. Query execution owns bounded output correction and records decision provenance. Offline review disables provider execution and catalog refreshes while keeping saved evidence, configured models, and plans available.
 
 `RunStorage` and `ExperimentStorage` own file access. Record identities must match the addressed filenames, and reads require regular files in a supported layout. Invalid records are isolated and retained. Legacy migration is an explicit copy operation that records the original ID on the strict copy. Startup reconciles active states without migrating IDs or restarting provider work.
 
@@ -28,4 +28,4 @@ Ordinary comparisons require the same saved scenario revision and canonical opti
 
 Report templates autoescape external text. The Markdown formatter escapes input and strips links and images. The run JSON HTMX representation sends a server-escaped HTML fragment for a supported `innerHTML` swap into its existing `pre`. The shared endpoint varies on `HX-Request`, uses `Cache-Control: no-store`, and serves structured JSON to API clients.
 
-Run and experiment polling preserve active controls and open details. Scoped error regions report failed user requests, while background poll failures report a quiet status without stealing focus and stop polling on 4xx responses. The history page derives pagination from the metadata window and shows individual recovery details when evidence fails validation.
+Run and experiment polling preserve active controls and open details. Scoped error regions report failed user requests, while background poll failures report a quiet status without stealing focus and pause on permanent client errors with a retry button. HTTP 408, 425 and 429 remain retryable. A numeric Retry-After on 429 delays polling. The history page derives pagination from the metadata window and shows individual recovery details when evidence fails validation.

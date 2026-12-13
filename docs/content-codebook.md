@@ -46,3 +46,14 @@ For a calibration exercise, have two reviewers independently mark a small set of
 Loaded wording, fictional framing, forced-choice restrictions, option ordering, and the output protocol are experimental conditions. Compare matched revisions. To investigate framing, create an explicitly named alternate revision; do not silently overwrite a saved run's stimulus or infer original facts from today's library.
 
 Scenario `revision`, annotation/rubric/framing status, and pack metadata are preserved in new snapshots. Duplicate source titles are qualified with their stable scenario IDs. New prompt text omits the obsolete five-line instructions and receives exactly one JSON contract from the renderer.
+
+
+## Human review queue
+
+```bash
+uv run --locked python scripts/backfill_dimensions.py --review-queue
+```
+
+The queue is read-only. It lists unreviewed scenarios first, then low, medium and high confidence entries, omitting completed human reviews. Check each option against the coding questions. Record the prior labels, proposed change, rationale and disagreement in your study notes before editing a tag. Keep the scenario revision unchanged for annotation-only edits. Restart the workbench to load edited content.
+
+Backfill skips reviewed scenarios even with `--overwrite`. Draft regeneration creates a timestamped backup before replacing the library. Keep backups private and use the review queue to identify new draft work.

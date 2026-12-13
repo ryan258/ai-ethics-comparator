@@ -81,7 +81,7 @@
   `tests/test_paradox_dimensions.py` enforces this.
 - **Trade-off**: current assignments are a blind model re-coding against the codebook
   (2026-12-12) that replaced the lexicon first pass; each carries a `dimensionReview` note and
-  still wants human review. `scripts/backfill_dimensions.py --overwrite` would discard both.
+  still needs human review. The backfill protects reviewed records even with `--overwrite`.
 - **Browse axis**: `family` (seven closed values, validated at load) groups scenarios by kind
   for the faceted pickers. It is an annotation, so it does not change `revision`; `category`
   stays provenance and is never a facet.

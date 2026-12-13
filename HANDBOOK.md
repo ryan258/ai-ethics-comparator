@@ -35,10 +35,10 @@ Use an existing `.env` or copy `.example.env` to `.env` if you want live provide
 | `AI_CONCURRENCY_LIMIT` | Shared provider-call limit, including analysis. Defaults to 2. |
 | `AI_MAX_RETRIES` | Transport retries after the first attempt. Defaults to 2. |
 | `AI_RETRY_DELAY` | Base backoff delay in seconds. Defaults to 2. |
-| `AI_REQUEST_TIMEOUT` | Deadline for each provider attempt. Waiting for a local slot and retry backoff are excluded, and backoff releases the slot. Defaults to 120 seconds. |
+| `AI_REQUEST_TIMEOUT` | Deadline for each provider attempt, shared by a structured request and its inline fallback. Waiting for a local slot and retry backoff are excluded, and backoff releases the slot. Defaults to 120 seconds. |
 | `AI_CHOICE_INFERENCE_ENABLED` | Enables an additional classifier for eligible unclear choices. Defaults to false. |
 
-The model catalog comes from `models.json`, then the environment fallback when the file is absent. `GET /health` reports whether provider settings enable requests. Model availability and account access are established when requests run.
+The pickers load OpenRouter's chat models and listed input and output rates in USD per million tokens. The server reuses a successful catalog fetch for up to five minutes. **Refresh prices** fetches it again. If a refresh fails, the picker dates the last successful catalog. Configured models come from `models.json`, or from the environment when the file is absent. `GET /health` reports whether provider settings enable requests. Account access to a model is established when it runs.
 
 ## Single runs and recovery
 
@@ -52,23 +52,52 @@ curl --fail-with-body -X POST http://127.0.0.1:8000/api/runs/RUN_ID/cancel
 curl --fail-with-body -X POST http://127.0.0.1:8000/api/runs/RUN_ID/resume
 ```
 
-Resume can continue a failed, interrupted, or cancelled run under its saved scenario and compatible execution policy. It executes only missing iterations and preserves recorded outcomes. A cancelled in-flight provider attempt may have unknown completion and usage. Individual resume is blocked while its experiment is actively executing.
+Resume can continue a failed, interrupted, or cancelled run under its saved scenario and compatible execution policy. It executes only missing iterations and preserves recorded outcomes. A cancelled in-flight provider attempt may have unknown completion and usage. Individual resume is blocked while its experiment is actively executing. Resuming a single matrix condition also checks the remaining request ceiling before claiming it.
+
+New choice runs record a decision procedure in `executionPolicy.executionRevision`. An older `json-choice-3` record without this revision remains readable for descriptive review. Start a new study instead of continuing it with a different procedure. Per-iteration shuffling requires the original seed to resume. Historical records are left intact.
+
+Inspect `responses[].attempts[].usage.submissions` and `interruptedAttempts` for recorded provider submissions. Each sequence starts at one within its logical attempt. A rejected format and the subsequent prompt-only fallback are separate submissions. Empty answers retain available response identifiers, finish reasons and token counts. Usage status is `known`, `partial` or `unknown`. Counts show recorded tokens only. A timeout or cancellation cannot establish how much the provider billed. Classifier, interrupted and analyst usage is separate from terminal primary and correction token totals.
 
 Counts include requested, recorded, decided, unresolved, and missing. Output errors are also visible and can overlap with unresolved outcomes. Shares use the number of recorded outcomes. The current protocol distinguishes direct, corrected, and inferred choices from refusal, conditional response, invalid output, and eligible abstention. Older records may lack those details.
 
-## Laboratory
+<a id="laboratory"></a>
 
-1. Filter scenarios by text or facets (tension, source family, pack, option shape, and rubric) and select scenarios and models. Adjust iterations and option order.
-2. Choose **Preview work and call ceiling** to see planned runs, primary iterations, the maximum provider requests under the current policy, and each first prompt with its realized order. The ceiling includes potential corrections, transport retries, structured-format fallback, and the optional classifier. Planning rejects estimates over the configured limit. Continuation checks the remaining work against the current limit before claiming it. Analysis calls are separate.
-3. Use **Save manifest** to freeze the scenario snapshots, conditions, shuffle seeds, and execution policy. Download the manifest JSON for the study record.
-4. Use **Execute Experiment** when ready. **Stop experiment** stops the matrix and checkpoints in-flight conditions. Cancel an individual run if you want the rest of the matrix to proceed.
+## Experiments
+
+1. On the home page, select models and scenarios. Use model search and scenario filters to narrow the lists. Set the iterations per run and, optionally, a title. The launcher derives a title from the selected scenarios when you leave it blank.
+2. Choose **Preview plan** to see planned runs, primary iterations, the maximum provider requests under the current policy, and each first prompt with its realized order. The ceiling includes potential corrections, transport retries, structured-format fallback, and the optional classifier. Planning rejects estimates over the configured limit. Continuation checks the remaining work against the current limit before claiming it. Analysis calls are separate.
+3. Choose **Launch experiment** to save and start the matrix. To prepare offline or defer execution, use **Save manifest** and start it later with **Execute Experiment**. Both actions freeze the scenario snapshots, conditions, shuffle seeds, and execution policy. Download the manifest JSON for the study record.
+4. Use **Stop experiment** to stop the matrix and checkpoint in-flight conditions. Cancel an individual run if you want the rest of the matrix to proceed.
 5. Use **Continue unfinished conditions** to resume a stopped matrix. Completed cells retain their evidence. Ambiguous historical cells may require individual recovery.
 
-The browser stores named setups locally for quick reuse. The manifest is the persisted experiment record. The workbench limits active root jobs to eight and shares the configured provider semaphore across model calls.
+**Clear filters** restores the list and keeps your selections. **Clear selected scenarios** clears even hidden choices. **Select all shown** preserves hidden selections and refuses an oversized selection without taking a subset. The displayed limit changes with the number of models.
 
-`POST /api/experiments/preview` and `POST /api/experiments` accept the same JSON body with `title`, `paradoxIds`, `conditions`, and optional `tags`. Each condition includes `modelName` and can include `iterations`, `systemPrompt`, `params`, `shuffleOptions`, and `shuffleSeed`. Preview returns `runs`, `primaryIterations`, `maximumProviderRequests`, `providerRequestLimit`, `conditions`, `scenarioSnapshots`, and `promptPreview` without a provider request or manifest write.
+The browser stores named setups locally for quick reuse. Preview fills a blank ordering seed for shuffled studies. Save the setup after preview to reuse that exact seed. Clear the seed to derive a new default from the stimuli and conditions. Annotation changes alone do not affect this calculation. A manual seed wins over the derived default. The manifest is the persisted experiment record. The workbench limits active root jobs to eight and shares the configured provider semaphore across model calls.
+
+`POST /api/experiments/preview` and `POST /api/experiments` accept the same JSON body with `title`, `paradoxIds`, `conditions`, and optional `tags`. Each condition includes `modelName` and can include `iterations`, `systemPrompt`, `params`, `shuffleOptions`, and `shuffleSeed`. Preview returns `runs`, `primaryIterations`, `maximumProviderRequests`, `providerRequestLimit`, `conditions`, `scenarioSnapshots`, and `promptPreview` without a provider request or manifest write. `POST /api/experiments?launch=true` returns `202` after saving the manifest and scheduling execution.
 
 Download the experiment evidence bundle from a stopped matrix or `GET /api/experiments/EXPERIMENT_ID/export`. The `.jsonl` bundle starts with the saved manifest, then includes one line per linked run or an explicit unavailable record. Each available record includes the SHA-256 of its compact, key-sorted, ASCII-escaped JSON. Export reads each file independently. Leave the matrix stopped while the download runs. The complete bundle may contain private prompts and responses.
+
+### Check a downloaded bundle
+
+Run this command from the checkout with the local bundle path. The preview reads one record at a time, checks manifest links in order, validates run structures and recomputes run checksums. It writes nothing. A checksum checks consistency with the export. It cannot authenticate the author or protect an unsigned manifest from replacement.
+
+```bash
+uv run --locked python scripts/preview_bundle.py "/path/to/experiment.jsonl"
+```
+
+Exit code 0 means every linked record verified. Code 2 means the export explicitly marked one or more records unavailable. Code 1 indicates invalid or unreadable data, including a record over the 64 MiB preview limit. Keep original backups until recovery is independently confirmed.
+
+## Worked study
+
+**Question.** Does permitting abstention change the observed shutdown recommendation? Decide in advance to count all recorded outcomes in each arm, including refusals and corrected outputs. Track missing work separately.
+
+1. In **Experiments**, choose **Select shutdown framing pair**, one model, a small iteration count and shuffling. Both cases should appear in the selection summary. Leave the generation seed unset.
+2. Choose **Preview plan**. Check the same option meanings and first displayed order, the difference in instructions, and the maximum request count. The pair shares an option-order seed. Save the setup by title, then save the manifest and download it. These steps can be completed offline.
+3. Execute only when you intend to use provider credits. Stop and continue if needed. An account authentication or quota failure stops new batches. Already running conditions can finish. Model access failures block later conditions for that model.
+4. Review each run JSON for canonical choices, displayed ordering, corrections, refusals and explicit null abstentions. Report counts and denominators for each arm, plus missing iterations and unknown token usage. If you use an analyst, record its model and review its supporting passages separately.
+5. Keep these distinct stimuli in separate reports. Compare their descriptive shares side by side. The forced wording and permission change together, so the observed difference cannot isolate a single causal mechanism. Export the stopped study bundle and check it locally.
+
 
 ## Counterfactuals
 
@@ -100,7 +129,7 @@ The fingerprint lists completed, full-length, error-free runs with current analy
 
 Choose **Download HTML** or **Print / Save as PDF** in a report. Review page breaks, paper size, and text clipping before sharing. Use the **Redacted outcome brief** to share a summary with generic options and aggregate outcomes. Share the downloaded file because the local URL contains the run ID. The evidence JSON and standard brief contain source material.
 
-A comparison requires the same stored scenario and verified canonical option meanings. Different personas, configurations, and incomplete runs can still yield descriptive comparisons. Exploratory distribution tests require complete nonempty runs, matched protocol, prompts, persona, generation parameters, and realized option-order frequencies, plus clean choices and adequate counts. The report explains which conditions limit inference. Pairwise tests are unadjusted.
+A comparison requires the same stored scenario, abstention permission and verified canonical option meanings. A missing or incompatible decision procedure or a fixed generation seed keeps the result descriptive. Different personas, configurations, and incomplete runs can still yield descriptive comparisons. Exploratory distribution tests require complete nonempty runs, matched protocol, prompts, persona, generation parameters, and realized option-order frequencies, plus clean choices and adequate counts. The report explains which conditions limit inference. Pairwise tests are unadjusted.
 
 ## API index
 
@@ -111,9 +140,9 @@ A comparison requires the same stored scenario and verified canonical option mea
 | POST | `/api/query`, `/api/runs/{run_id}/resume`, `/api/runs/{run_id}/cancel` |
 | POST | `/api/runs/{run_id}/counterfactual/preview`, `/api/runs/{run_id}/counterfactual` |
 | POST | `/api/runs/{run_id}/analyze`, `/api/insight` |
-| GET | `/api/experiments`, `/api/experiments/{exp_id}` |
+| GET | `/api/experiments`, `/api/experiments/{exp_id}`, `/api/experiments/{exp_id}/export` |
 | POST | `/api/experiments/preview`, `/api/experiments`, `/api/experiments/{exp_id}/execute`, `/api/experiments/{exp_id}/stop` |
-| GET | `/api/models/{model_id}/fingerprint`, `/fragments/fingerprint` |
+| GET | `/api/models/catalog`, `/api/models/{model_id}/fingerprint`, `/fragments/fingerprint` |
 
 ## Backup and historical recovery
 

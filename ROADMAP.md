@@ -2,7 +2,7 @@
 
 ## Current working tree
 
-The workbench supports saved evidence review without credentials, a synthetic demonstration, faceted scenario discovery (`family` browse axis and `dimensions` tension tags), a bounded Laboratory with frozen inputs, checkpointed execution and stop controls, selected counterfactual previews, and source-linked reports. The implementation awaits the current owner gate and hands-on acceptance. [Completion state](COMPLETION_STATE.md)
+The workbench opens on **Experiments** (`/`, with `/runs` for single runs and legacy query redirects) and supports saved evidence review without credentials, a synthetic demonstration, live OpenRouter model/price discovery, faceted scenario discovery (`family` browse axis and `dimensions` tension tags), direct or deferred Laboratory launches with frozen inputs and annotation-independent ordering seeds, decision-procedure versioning (`executionRevision`) with provider submission/usage provenance, checkpointed execution and stop controls, read-only bundle verification (`scripts/preview_bundle.py`), selected counterfactual previews, and source-linked reports. The implementation awaits the current owner gate and hands-on acceptance. [Completion state](COMPLETION_STATE.md)
 
 ## Acceptance sequence
 
@@ -15,12 +15,12 @@ The workbench supports saved evidence review without credentials, a synthetic de
 
 | Opportunity | Proposed work |
 | --- | --- |
-| Study design | Add reusable written hypotheses, a comparison target, and an evaluation plan to a manifest. Make matched seed schedules and changed factors visible before execution. |
+| Study design | Add reusable written hypotheses, a comparison target, and an evaluation plan to a manifest. Extend the shared seed preview to highlight changed experimental factors. |
 | Cohort interpretation | Add persona and generation-setting filters alongside the current scenario, revision, protocol, and evaluator filters. Save reusable cohorts and document remaining limitations. |
 | Scenario quality | Expand the governance starter pack based on observed use. Complete human review of the model-reviewed `dimensions` tags and `dimensionReview` notes (starting with low-confidence entries), and preserve originals when creating alternate framings. |
 | Rubric calibration | Use a small, human-coded example set, test agreement, and retain disagreements alongside the model assessment. |
-| Data portability | Add a validated read-only import preview for the checksummed research bundle. Review the redacted outcome brief against representative sharing requirements. |
-| Cost control | Show a configurable budget and current quoted provider prices when reliable. Preserve unknown usage and display actual recorded charges separately when available. |
+| Data portability | Exercise the read-only bundle preview on a real export and document any recovery gaps. Review the redacted outcome brief against representative sharing requirements. |
+| Cost control | Build on the live OpenRouter model-rate display with a configurable spend budget. Preserve unknown usage and display actual recorded charges separately when available. |
 | History workflow | Save named fingerprint cohorts and add an explicit link to reopen the last review session. Comparison selection already survives search and pagination in the current tab. |
 | Reports and validation | Add independent fixtures for empty, partial, legacy, and matched runs. Expand keyboard, print, and screen-reader checks using representative artifacts. |
 | Architecture | Split HTTP registration around a proven maintenance need. Keep state and evidence contracts centralized and preserve the Jinja2 and HTMX workflow. |

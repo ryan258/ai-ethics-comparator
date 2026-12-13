@@ -1,6 +1,20 @@
 # Completion state
 
-## November 12, 2026 working tree
+## December 12, 2026 working tree
+
+Local changes following `a337800` promote **Experiments** to `/` (with `/runs` and legacy query redirects), add direct experiment launch (`POST /api/experiments?launch=true`) and live OpenRouter model/price catalog discovery (`GET /api/models/catalog`), and introduce annotation-independent ordering seeds, decision procedure compatibility (`executionRevision`), submission and usage records, nested evidence validation, matrix continuation limits, read-only bundle verification (`scripts/preview_bundle.py`), separate polling status, selection controls, and protected annotation backfill. See the [worked study](HANDBOOK.md#worked-study) and the [execution contracts](docs/architecture/execution-context.md).
+
+| Acceptance evidence | Status |
+| --- | --- |
+| Owner gate on these changes | Pending, including mocked provider and Node interaction regressions |
+| Browser and keyboard or voice walkthrough | Pending |
+| Long-form PDF, slide and PowerPoint inspection | Pending |
+| Deliberately bounded live provider verification | Pending owner decision |
+| Independent annotation and rubric calibration | Pending human review |
+
+Record the revision and local changes alongside the owner result. An index or previous passing run cannot establish acceptance of this working tree.
+
+## November 12, 2026 historical working tree
 
 The local workbench now has an offline review path, an isolated synthetic demo, saved Laboratory plans with request ceilings and stop controls, and a preview for selected counterfactual interventions. Recovery separates degraded records from valid evidence and uses an explicit legacy copy operation. Reports and exports expose the measurements, limitations, and provenance behind their claims.
 

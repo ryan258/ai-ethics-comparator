@@ -10,7 +10,7 @@ The unit of evidence is an observed response under a recorded stimulus and confi
 uv run --locked python scripts/run_demo.py
 ```
 
-Open [the offline demo](http://127.0.0.1:8001). Search the saved history, select compatible runs, open the comparison, and download evidence JSON or PowerPoint. The demo uses a temporary data directory and synthetic outcomes.
+Open [the offline demo](http://127.0.0.1:8001) and choose **Single Run** to search saved history, compare compatible runs, and download evidence JSON or PowerPoint. The demo uses a temporary data directory and synthetic outcomes.
 
 ## Start the workbench
 
@@ -21,17 +21,19 @@ OFFLINE_REVIEW=1 uv run --locked uvicorn main:app --host 127.0.0.1 --port 8000
 
 Open [the local workbench](http://127.0.0.1:8000). Offline review supports history, plans, saved analysis, and exports. Set `APP_DATA_DIR` to use a separate workspace containing `results/` and `experiments/`. Keep one application process because tasks and storage locks are process-local.
 
-For provider runs, create `.env` from `.example.env` if you have no existing file, configure the provider key and base URL, then restart with `OFFLINE_REVIEW=0`. The model catalog is a configuration list. Provider access depends on your account and the configured endpoint.
+For provider runs, create `.env` from `.example.env` if you have no existing file, configure the OpenRouter key and base URL, then restart with `OFFLINE_REVIEW=0`. Model pickers load OpenRouter's listed input and output prices in USD per million tokens. Use **Refresh prices** to fetch the catalog again. Configured models remain available during an outage and in offline review.
 
 ## Workflow
 
-1. Choose a scenario (using text search or faceted filters for ethical tension and source family), configured model, iteration count, and optional persona. For multiple conditions, use **Laboratory** to filter scenarios by tension, source family, pack, option shape, or rubric, preview the request ceiling, save the manifest, and then execute it.
-2. Watch recorded progress on the result card. Stop a run or a matrix when needed and resume missing work from the saved checkpoints.
+1. Start on **Experiments**. Choose models and scenarios, set iterations per run, and select **Launch experiment** to save and start the matrix. Use **Preview plan** to inspect the request ceiling or **Save manifest** to run the matrix later. **Single Run** has the optional persona and provider generation settings for an individual run.
+2. Watch the experiment's progress below the launcher or inspect an individual result card under **Single Run**. Stop work when needed and resume missing iterations from saved checkpoints.
 3. Inspect the displayed choice, canonical choice, response, ordering, and outcome status. Open **View Run JSON** to inspect saved attempts.
 4. Optionally request analyst interpretation of a stopped run. This uses additional provider calls. Preview a hypothetical intervention from an eligible source iteration before running it.
 5. Open a brief or compare compatible saved runs. Export JSON or PowerPoint, or use the browser to print an HTML report to PDF. These actions use saved evidence.
 
-History supports search, pagination, and recovery details for damaged records. Laboratory supports named setups saved in the current browser.
+For a step-by-step matched experiment, use the [shutdown study recipe](HANDBOOK.md#worked-study). Preview and saving are available offline.
+
+History supports search, pagination, and recovery details for damaged records. Save named experiment setups in the current browser under **Option order and saved setups**.
 
 ## Evidence contracts
 
@@ -69,10 +71,10 @@ Current acceptance is pending an owner run of the locked local gate. Earlier res
 bash scripts/verify_local.sh
 ```
 
-The gate runs pinned lint, focused static typing, pytest with a provider-call guard, documentation checks, and Git whitespace checks.
+The gate runs pinned lint, focused static typing, pytest with a provider-call guard, Node interaction checks, documentation checks, and Git whitespace checks. Use Node 20 or newer for the interaction checks. The application itself does not require Node.
 
 ## Architecture
 
-`main.py` wires request handling and task lifecycles. `lib/query_processor.py` executes iterations; `lib/ai_service.py` owns provider limits and retries; `lib/run_executor.py` checkpoints runs; `lib/experiment_state.py` reconciles manifests. `lib/measurements.py` provides the typed read boundary and shared counts. Analysis and rendering consume saved evidence through explicit adapters.
+`main.py` wires request handling and task lifecycles. `lib/query_processor.py` executes iterations; `lib/ai_service.py` owns provider limits, retries, and submission tracking; `lib/openrouter_catalog.py` reads the live model/price catalog without issuing inference requests; `lib/run_executor.py` checkpoints runs; `lib/experiment_state.py` reconciles manifests. `lib/experimental_identity.py`, `lib/provider_records.py`, and `lib/measurements.py` define the frozen stimulus identity, provider-record contracts, and typed read boundary. Analysis and rendering consume saved evidence through explicit adapters.
 
 Jinja rendering, report composition, and Markdown formatting live under `presentation/` and consume the reusable core. [Architecture boundaries](docs/architecture/boundaries.md)

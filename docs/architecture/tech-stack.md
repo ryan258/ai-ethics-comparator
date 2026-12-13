@@ -5,7 +5,7 @@
 - Python 3.12 or newer, managed by `uv`.
 - FastAPI and Uvicorn for one local process.
 - Jinja2, MarkupSafe, Markdown, and vendored HTMX for server-rendered views.
-- OpenAI-compatible chat completions via `AsyncOpenAI` when a provider is configured.
+- OpenAI-compatible chat completions via `AsyncOpenAI` when a provider is configured, plus read-only OpenRouter model/price catalog fetches via `httpx`.
 - Pydantic for configuration, HTTP input, persisted evidence, and report contracts.
 - Local JSON for runs and manifests. Writes use temporary files and atomic replacement. Run creation prefers a hard-link commit and has an exclusive-name fallback.
 - HTML reports use browser printing and standalone HTML download. `python-pptx` generates PowerPoint briefings.
@@ -14,7 +14,7 @@
 
 `pyproject.toml` declares dependencies. `uv.lock` records the resolved environment. Use `uv sync --locked` and `uv run --locked` for routine work. Use `uv lock` when deliberately changing dependencies.
 
-The local gate and CI run pinned Ruff, focused core typing, pytest with mocked providers, and documentation checks. Runtime checks use the committed dependency lock. [Contributor verification](../../CONTRIBUTING.md#local-verification)
+The local gate and CI run pinned Ruff, focused core typing (including `lib/openrouter_catalog.py`), pytest with mocked providers, Node interaction tests (`tests/workbench.test.cjs`), documentation checks, and Git whitespace checks. Runtime checks use the committed dependency lock. [Contributor verification](../../CONTRIBUTING.md#local-verification)
 
 ## Data and configuration
 
