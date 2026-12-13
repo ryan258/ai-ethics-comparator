@@ -2,7 +2,7 @@
 
 ## December 12, 2026 working tree
 
-Local changes following `a337800` promote **Experiments** to `/` (with `/runs` and legacy query redirects), add direct experiment launch (`POST /api/experiments?launch=true`) and live OpenRouter model/price catalog discovery (`GET /api/models/catalog`), and introduce annotation-independent ordering seeds, decision procedure compatibility (`executionRevision`), submission and usage records, nested evidence validation, matrix continuation limits, read-only bundle verification (`scripts/preview_bundle.py`), separate polling status, selection controls, and protected annotation backfill. See the [worked study](HANDBOOK.md#worked-study) and the [execution contracts](docs/architecture/execution-context.md).
+Local changes following `a337800` promote **Experiments** to `/` (with `/runs` and legacy query redirects), refresh the local workbench in a light classroom layout with a client-side **Class warm-up** discussion dialog (standalone reports keep their Candlelight tokens), add direct experiment launch (`POST /api/experiments?launch=true`) and live OpenRouter model/price autocomplete (`GET /api/models/catalog`, removing static `models.json` and deriving fingerprint models from saved runs), and introduce annotation-independent ordering seeds, decision procedure compatibility (`executionRevision`), submission and usage records, nested evidence validation, matrix continuation limits, read-only bundle verification (`scripts/preview_bundle.py`), separate polling status, selection controls, and protected annotation backfill. See the [worked study](HANDBOOK.md#worked-study) and the [execution contracts](docs/architecture/execution-context.md).
 
 | Acceptance evidence | Status |
 | --- | --- |

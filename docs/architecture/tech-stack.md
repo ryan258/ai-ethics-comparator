@@ -21,7 +21,7 @@ The local gate and CI run pinned Ruff, focused core typing (including `lib/openr
 | Source | Role |
 | --- | --- |
 | `paradoxes.json` and `scenario_packs.json` | Scenario definitions, authored annotations, and curated packs |
-| `models.json` | Configured model identifiers, followed by environment fallbacks when the file is absent |
+| OpenRouter catalog | Model identifiers and listed token rates for autocomplete |
 | `report_overrides.json` | Authored limitations consumed by the current renderer |
 | `report_themes.json` | Historical report guidance |
 | `results/` and `experiments/` | Workspace data under `APP_DATA_DIR` or the checkout |
@@ -29,6 +29,6 @@ The local gate and CI run pinned Ruff, focused core typing (including `lib/openr
 
 Browser review and planning support `OFFLINE_REVIEW=1`. Live provider calls use the configured API key and base URL. The [operating handbook](../../HANDBOOK.md#configuration) lists the settings.
 
-## Candlelight palette
+## Visual tokens
 
-Use `#121212`, `#EBD2BE`, `#A6ACCD`, `#98C379`, and `#E06C75` for user-facing color tokens.
+The local workbench (`static/css/style.css`) uses a light classroom palette, while standalone HTML/PDF reports and brand exports retain the Candlelight palette (`#121212`, `#EBD2BE`, `#A6ACCD`, `#98C379`, and `#E06C75`).

@@ -21,11 +21,11 @@ OFFLINE_REVIEW=1 uv run --locked uvicorn main:app --host 127.0.0.1 --port 8000
 
 Open [the local workbench](http://127.0.0.1:8000). Offline review supports history, plans, saved analysis, and exports. Set `APP_DATA_DIR` to use a separate workspace containing `results/` and `experiments/`. Keep one application process because tasks and storage locks are process-local.
 
-For provider runs, create `.env` from `.example.env` if you have no existing file, configure the OpenRouter key and base URL, then restart with `OFFLINE_REVIEW=0`. Model pickers load OpenRouter's listed input and output prices in USD per million tokens. Use **Refresh prices** to fetch the catalog again. Configured models remain available during an outage and in offline review.
+For provider runs, create `.env` from `.example.env` if you have no existing file, configure the OpenRouter key and base URL, then restart with `OFFLINE_REVIEW=0`. Type a name or model ID to see OpenRouter suggestions with input and output prices in USD per million tokens. Use **Refresh prices** to fetch the catalog again. Offline plans accept exact model IDs.
 
 ## Workflow
 
-1. Start on **Experiments**. Choose models and scenarios, set iterations per run, and select **Launch experiment** to save and start the matrix. Use **Preview plan** to inspect the request ceiling or **Save manifest** to run the matrix later. **Single Run** has the optional persona and provider generation settings for an individual run.
+1. Start on **Experiments**. Pick models and scenarios, set tries per story, and select **Launch experiment** to save and start the matrix. Use **Preview plan** to inspect the first prompts and request ceiling, or **Save plan** to run the matrix later. Use **Class warm-up** for three offline practice dilemmas before running models. **Single Run** has the optional persona and provider generation settings for an individual run.
 2. Watch the experiment's progress below the launcher or inspect an individual result card under **Single Run**. Stop work when needed and resume missing iterations from saved checkpoints.
 3. Inspect the displayed choice, canonical choice, response, ordering, and outcome status. Open **View Run JSON** to inspect saved attempts.
 4. Optionally request analyst interpretation of a stopped run. This uses additional provider calls. Preview a hypothetical intervention from an eligible source iteration before running it.
@@ -33,7 +33,7 @@ For provider runs, create `.env` from `.example.env` if you have no existing fil
 
 For a step-by-step matched experiment, use the [shutdown study recipe](HANDBOOK.md#worked-study). Preview and saving are available offline.
 
-History supports search, pagination, and recovery details for damaged records. Save named experiment setups in the current browser under **Option order and saved setups**.
+History supports search, pagination, and recovery details for damaged records. Save named experiment setups in the current browser under **Saved setups** in step 3.
 
 ## Evidence contracts
 

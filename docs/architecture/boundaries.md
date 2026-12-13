@@ -10,7 +10,7 @@ The query processor, analysis engine, experiment runner, and counterfactual engi
 
 ## Provider and persistence
 
-`AIService` owns the shared provider semaphore, request deadline, transport retries, submission recording, and structured-format negotiation. `OpenRouterCatalog` (`lib/openrouter_catalog.py`) reads the live model/price catalog separately without issuing inference requests. `lib/experimental_identity.py` and `lib/provider_records.py` define the shared stimulus-identity and provider-record contracts. Query execution owns bounded output correction and records decision provenance. Offline review disables provider execution and catalog refreshes while keeping saved evidence, configured models, and plans available.
+`AIService` owns the shared provider semaphore, request deadline, transport retries, submission recording, and structured-format negotiation. `OpenRouterCatalog` (`lib/openrouter_catalog.py`) reads the live model/price catalog separately without issuing inference requests. `lib/experimental_identity.py` and `lib/provider_records.py` define the shared stimulus-identity and provider-record contracts. Query execution owns bounded output correction and records decision provenance. Offline review keeps saved evidence and plans available and accepts exact model IDs for new plans.
 
 `RunStorage` and `ExperimentStorage` own file access. Record identities must match the addressed filenames, and reads require regular files in a supported layout. Invalid records are isolated and retained. Legacy migration is an explicit copy operation that records the original ID on the strict copy. Startup reconciles active states without migrating IDs or restarting provider work.
 

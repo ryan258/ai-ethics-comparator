@@ -2,7 +2,7 @@
 
 **AI Ethics Comparator · Implementation and usage guide · November 12, 2026**
 
-The local Jinja2 and HTMX workbench and its reports use the Candlelight identity. Use these patterns when extending their components, templates, and evidence displays. [Workbench architecture](../../README.md#architecture) · [Runtime assets](../../static/brand/README.md) · [Completion state](../../COMPLETION_STATE.md)
+Standalone HTML/PDF reports and brand exports use the Candlelight identity; the local Jinja2 and HTMX workbench overrides surface and accent tokens with a light classroom palette in `static/css/style.css`. Use these patterns when extending components, templates, and evidence displays. [Workbench architecture](../../README.md#architecture) · [Runtime assets](../../static/brand/README.md) · [Completion state](../../COMPLETION_STATE.md)
 
 ## Foundations and current CSS
 
@@ -39,8 +39,8 @@ Keep the Green focus outline over Ink. When a control sits on a colored surface,
 
 | Pattern | Recommended behavior and copy |
 | --- | --- |
-| **Primary action** | Give each region one visually dominant next action. Use a native button for changing state and a link for navigation or a download. Use visible verb–object labels such as **Open comparison**, **Save manifest**, and **Download evidence JSON**. Keep the same label across updates until the action changes. |
-| **Secondary and stop actions** | Use outlined buttons for **Preview work and call ceiling**, **Restore saved setup**, and **Stop experiment**. Keep stop within reach during a running experiment. Accompany it with copy about what has been recorded and whether remaining work can be continued. |
+| **Primary action** | Give each region one visually dominant next action. Use a native button for changing state and a link for navigation or a download. Use visible verb–object labels such as **Open comparison**, **Save plan**, and **Download evidence JSON**. Keep the same label across updates until the action changes. |
+| **Secondary and stop actions** | Use outlined buttons for **Preview plan**, **Use saved setup**, and **Stop experiment**. Keep stop within reach during a running experiment. Accompany it with copy about what has been recorded and whether remaining work can be continued. |
 | **Scenario and model setup** | Group related controls with `fieldset` and `legend`. Give every field a persistent visible label. Use helper text for units, defaults, or choices with side effects. Use the entire label row as the checkbox hit area. Keep model, scenario, and option ordering visible in confirmation and readout. |
 | **Preset and recovery** | Offer reusable setups and a named way back to saved runs. Carry forward selections and filters as the workflow permits. Give errors a specific action, for example **The saved plan changed. Preview the current settings again.** Preserve input and keep recorded evidence reachable when a request fails. |
 | **Async feedback** | Show the active operation and announce material state changes with `role="status"` or a polite live region. Reserve `role="alert"` for errors that need action. Keep an inline failure message near the triggering control and use a focusable summary if a form has multiple errors. Announce milestones and meaningful count changes without repeatedly reading the full card. |

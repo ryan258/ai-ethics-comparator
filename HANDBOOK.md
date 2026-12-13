@@ -28,7 +28,7 @@ Use an existing `.env` or copy `.example.env` to `.env` if you want live provide
 | `APP_BASE_URL` | Application URL for the intended browser origin and provider referrer. |
 | `APP_HOST` | Host for the Python entrypoint. Uvicorn CLI uses its own `--host` flag. |
 | `APP_NAME` | Application title. |
-| `DEFAULT_MODEL`, `ANALYST_MODEL` | Model IDs. Each defaults to the first configured model when unset. |
+| `DEFAULT_MODEL`, `ANALYST_MODEL` | Optional explicit model IDs for Single Run and analysis. Choose a model from OpenRouter when these are unset. Choice inference requires `ANALYST_MODEL`. |
 | `REPORT_THEME` | `dark` or `light`. |
 | `MAX_ITERATIONS` | Maximum requested iterations per run. Defaults to 50. |
 | `MAX_EXPERIMENT_PROVIDER_REQUESTS` | Hard ceiling for a matrix's estimated provider requests. Defaults to 5,000. |
@@ -38,7 +38,7 @@ Use an existing `.env` or copy `.example.env` to `.env` if you want live provide
 | `AI_REQUEST_TIMEOUT` | Deadline for each provider attempt, shared by a structured request and its inline fallback. Waiting for a local slot and retry backoff are excluded, and backoff releases the slot. Defaults to 120 seconds. |
 | `AI_CHOICE_INFERENCE_ENABLED` | Enables an additional classifier for eligible unclear choices. Defaults to false. |
 
-The pickers load OpenRouter's chat models and listed input and output rates in USD per million tokens. The server reuses a successful catalog fetch for up to five minutes. **Refresh prices** fetches it again. If a refresh fails, the picker dates the last successful catalog. Configured models come from `models.json`, or from the environment when the file is absent. `GET /health` reports whether provider settings enable requests. Account access to a model is established when it runs.
+Model autocomplete loads OpenRouter's chat models and shows listed input and output rates in USD per million tokens. The server reuses a successful catalog fetch for up to five minutes. **Refresh prices** fetches it again. If a refresh fails, the picker dates the last successful catalog. Enter an exact model ID to prepare a plan offline or during a catalog outage. `GET /health` reports whether provider settings enable requests. Account access to a model is established when it runs.
 
 ## Single runs and recovery
 
@@ -66,11 +66,11 @@ Counts include requested, recorded, decided, unresolved, and missing. Output err
 
 1. On the home page, select models and scenarios. Use model search and scenario filters to narrow the lists. Set the iterations per run and, optionally, a title. The launcher derives a title from the selected scenarios when you leave it blank.
 2. Choose **Preview plan** to see planned runs, primary iterations, the maximum provider requests under the current policy, and each first prompt with its realized order. The ceiling includes potential corrections, transport retries, structured-format fallback, and the optional classifier. Planning rejects estimates over the configured limit. Continuation checks the remaining work against the current limit before claiming it. Analysis calls are separate.
-3. Choose **Launch experiment** to save and start the matrix. To prepare offline or defer execution, use **Save manifest** and start it later with **Execute Experiment**. Both actions freeze the scenario snapshots, conditions, shuffle seeds, and execution policy. Download the manifest JSON for the study record.
+3. Choose **Launch experiment** to save and start the matrix. To prepare offline or defer execution, use **Save plan** and start it later with **Execute Experiment**. Both actions freeze the scenario snapshots, conditions, shuffle seeds, and execution policy. Download the manifest JSON for the study record.
 4. Use **Stop experiment** to stop the matrix and checkpoint in-flight conditions. Cancel an individual run if you want the rest of the matrix to proceed.
 5. Use **Continue unfinished conditions** to resume a stopped matrix. Completed cells retain their evidence. Ambiguous historical cells may require individual recovery.
 
-**Clear filters** restores the list and keeps your selections. **Clear selected scenarios** clears even hidden choices. **Select all shown** preserves hidden selections and refuses an oversized selection without taking a subset. The displayed limit changes with the number of models.
+**Clear filters** restores the list and keeps your selections. **Clear selection** clears even hidden choices. **Select all shown** preserves hidden selections and refuses an oversized selection without taking a subset. The displayed limit changes with the number of models.
 
 The browser stores named setups locally for quick reuse. Preview fills a blank ordering seed for shuffled studies. Save the setup after preview to reuse that exact seed. Clear the seed to derive a new default from the stimuli and conditions. Annotation changes alone do not affect this calculation. A manual seed wins over the derived default. The manifest is the persisted experiment record. The workbench limits active root jobs to eight and shares the configured provider semaphore across model calls.
 
@@ -92,7 +92,7 @@ Exit code 0 means every linked record verified. Code 2 means the export explicit
 
 **Question.** Does permitting abstention change the observed shutdown recommendation? Decide in advance to count all recorded outcomes in each arm, including refusals and corrected outputs. Track missing work separately.
 
-1. In **Experiments**, choose **Select shutdown framing pair**, one model, a small iteration count and shuffling. Both cases should appear in the selection summary. Leave the generation seed unset.
+1. In **Experiments**, choose **Shutdown framing pair**, one model, a small iteration count and shuffling. Both cases should appear in the selection summary. Leave the generation seed unset.
 2. Choose **Preview plan**. Check the same option meanings and first displayed order, the difference in instructions, and the maximum request count. The pair shares an option-order seed. Save the setup by title, then save the manifest and download it. These steps can be completed offline.
 3. Execute only when you intend to use provider credits. Stop and continue if needed. An account authentication or quota failure stops new batches. Already running conditions can finish. Model access failures block later conditions for that model.
 4. Review each run JSON for canonical choices, displayed ordering, corrections, refusals and explicit null abstentions. Report counts and denominators for each arm, plus missing iterations and unknown token usage. If you use an analyst, record its model and review its supporting passages separately.
