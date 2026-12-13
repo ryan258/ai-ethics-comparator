@@ -32,10 +32,10 @@
           </h1>
           <p>Compare how AI models answer ethical dilemmas.</p>
         </div>
-        {% set current_page_name = current_page | default("single_run") %}
+        {% set current_page_name = current_page | default("laboratory") %}
         <nav class="workbench-nav" aria-label="Workbench">
-          <a href="/" {% if current_page_name == 'single_run' %}aria-current="page"{% endif %}>{{ glyph('run') }} Single Run</a>
-          <a href="/experiments" {% if current_page_name == 'laboratory' %}aria-current="page"{% endif %}>{{ glyph('laboratory') }} Laboratory</a>
+          <a href="/" {% if current_page_name == 'laboratory' %}aria-current="page"{% endif %}>{{ glyph('laboratory') }} Experiments</a>
+          <a href="/runs" {% if current_page_name == 'single_run' %}aria-current="page"{% endif %}>{{ glyph('run') }} Single Run</a>
         </nav>
       </div>
     </header>

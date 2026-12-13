@@ -9,7 +9,8 @@ function requestMessage(body) {
 // Background polls fire with no triggering event. Their failures must not steal
 // focus or erase errors from the user's own actions.
 function isPoll(detail) {
-    return !detail.requestConfig?.triggeringEvent && detail.elt.matches(".result-item, #experiment-progress");
+    const trigger = detail.requestConfig?.triggeringEvent?.type;
+    return (!trigger || trigger === "hx:poll:trigger") && detail.elt.matches(".result-item, #experiment-progress");
 }
 
 function requestError(event) {
@@ -23,11 +24,18 @@ function requestError(event) {
     const error = element.closest("[data-request-scope]")?.querySelector("[data-request-error]")
         || document.getElementById("request-error");
     if (isPoll(event.detail)) {
-        // A 4xx will not heal on its own; stop that poll. Network and 5xx errors keep retrying quietly.
         const status = event.detail.xhr?.status || 0;
-        if (status >= 400 && status < 500) element.dataset.pollStopped = "true";
-        const message = `Live updates paused: ${requestMessage(body)}`;
-        if (error.textContent !== message) error.textContent = message;
+        const stopped = status >= 400 && status < 500 && ![408, 425, 429].includes(status);
+        if (stopped) element.dataset.pollStopped = "true";
+        if (status === 429) {
+            const seconds = Number(event.detail.xhr.getResponseHeader?.("Retry-After"));
+            element.dataset.retryAt = String(Date.now() + (seconds > 0 ? seconds : 30) * 1000);
+        }
+        const live = element.querySelector("[data-poll-status]");
+        const retry = element.querySelector("[data-poll-retry]");
+        const message = (stopped ? "Live updates paused. " : "Retrying live updates. ") + requestMessage(body);
+        if (live && live.textContent !== message) live.textContent = message;
+        if (retry) retry.hidden = !stopped;
         return;
     }
     error.textContent = requestMessage(body);
@@ -40,7 +48,7 @@ for (const eventName of ["htmx:responseError", "htmx:sendError", "htmx:timeout"]
 
 document.addEventListener("htmx:beforeRequest", event => {
     const {elt, requestConfig, target} = event.detail;
-    if (isPoll(event.detail) && elt.dataset.pollStopped) {
+    if (isPoll(event.detail) && (elt.dataset.pollStopped || Number(elt.dataset.retryAt) > Date.now())) {
         event.preventDefault();
         return;
     }
@@ -62,10 +70,16 @@ document.addEventListener("htmx:beforeRequest", event => {
 document.addEventListener("htmx:afterRequest", event => {
     const {elt, successful} = event.detail;
     if (successful && elt.matches("[data-json-preview]")) elt.dataset.loaded = "true";
-    const global = document.getElementById("request-error");
-    if (successful && isPoll(event.detail) && global?.textContent.startsWith("Live updates paused")) {
-        global.textContent = "";
-    }
+    // A successful outerHTML refresh renders a fresh status region for this card only.
+});
+
+document.addEventListener("click", event => {
+    const retry = event.target.closest("[data-poll-retry]");
+    if (!retry) return;
+    const card = retry.closest(".result-item, #experiment-progress");
+    delete card.dataset.pollStopped;
+    delete card.dataset.retryAt;
+    htmx.trigger(card, "refresh");
 });
 
 document.addEventListener("htmx:afterSwap", event => {
@@ -116,7 +130,17 @@ const ScenarioFacets = (() => {
         if (!Array.isArray(saved)) return;
         for (const box of chips(panel)) box.checked = saved.includes(chipId(box));
     }
-    return {selections, matches, refresh, persist, restore};
+    function capacity(modelCount) {
+        return modelCount > 10 ? 0 : Math.min(10, Math.floor(50 / Math.max(1, modelCount)));
+    }
+    function selectShown(labels, modelCount) {
+        const wanted = labels.filter(label => !label.hidden || label.querySelector("input").checked);
+        const limit = capacity(modelCount);
+        if (wanted.length > limit) return `That would select ${wanted.length} scenarios. Limit ${limit} with the current models. Narrow the filters or clear selected scenarios.`;
+        for (const label of wanted) label.querySelector("input").checked = true;
+        return "";
+    }
+    return {selections, matches, refresh, persist, restore, capacity, selectShown};
 })();
 window.ScenarioFacets = ScenarioFacets;
 
@@ -131,7 +155,9 @@ function filterChoiceList(group) {
     if (summary) {
         const ticked = labels.filter(label => label.querySelector("input").checked);
         const hidden = ticked.filter(label => label.hidden).length;
-        summary.textContent = `Showing ${shown.size} of ${labels.length} · ${ticked.length} selected` + (hidden ? ` (${hidden} hidden)` : "");
+        const models = document.querySelectorAll("input[name=modelIds]:checked").length;
+        summary.textContent = `Showing ${shown.size} of ${labels.length} · ${ticked.length} selected` + (hidden ? ` (${hidden} hidden)` : "")
+            + ` · Limit ${ScenarioFacets.capacity(models)} scenarios`;
     }
     if (panel) ScenarioFacets.persist(panel);
 }
@@ -146,18 +172,33 @@ function choiceGroupFor(target) {
 for (const type of ["input", "change"]) {
     document.addEventListener(type, event => {
         const group = choiceGroupFor(event.target);
-        if (group) filterChoiceList(group);
+        if (group && !group.matches("[data-model-picker]")) filterChoiceList(group);
+        if (group?.id === "modelSelect") filterChoiceList(document.getElementById("paradoxSelect"));
     });
 }
 
 document.addEventListener("click", event => {
-    const button = event.target.closest("[data-facet-select-shown], [data-facet-clear]");
+    const button = event.target.closest("[data-facet-select-shown], [data-facet-clear], [data-clear-selected]");
     const group = button?.closest("fieldset");
     if (!group?.querySelector(".choice-list")) return;
-    if (button.hasAttribute("data-facet-select-shown")) {
-        const unticked = Array.from(group.querySelectorAll(".choice-list label:not([hidden]) input:not(:checked)"));
-        for (const box of unticked) box.checked = true;
-        if (unticked.length) group.closest("form")?.dispatchEvent(new Event("input"));
+    if (button.hasAttribute("data-facet-select-shown") || button.hasAttribute("data-clear-selected")) {
+        const form = group.closest("form");
+        const labels = Array.from(group.querySelectorAll(".choice-list label"));
+        const before = labels.map(label => label.querySelector("input").checked);
+        if (button.hasAttribute("data-clear-selected")) {
+            for (const label of labels) label.querySelector("input").checked = false;
+        } else {
+            const message = ScenarioFacets.selectShown(labels, form.querySelectorAll("input[name=modelIds]:checked").length);
+            if (message) {
+                const error = form.querySelector("[data-request-error]");
+                error.textContent = message;
+                error.focus();
+                return;
+            }
+        }
+        if (labels.some((label, i) => label.querySelector("input").checked !== before[i])) {
+            form.dispatchEvent(new Event("input"));
+        }
     } else {
         for (const box of group.querySelectorAll(".facet-panel input")) box.checked = false;
         const search = document.querySelector(`[data-filter-list="${group.id}"]`);

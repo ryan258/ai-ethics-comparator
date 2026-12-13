@@ -1005,7 +1005,9 @@ label[for="experimentShuffle"] {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.choice-list label[hidden] { display: none; }
+[data-poll-retry][hidden], .choice-list label[hidden] { display: none; }
+.model-catalog-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .5rem; }
+[data-model-label] small { display: block; color: var(--text-color); font-variant-numeric: tabular-nums; }
 .facet-panel { display: grid; gap: .5rem; margin-block: .5rem; }
 .facet-row { display: flex; flex-wrap: wrap; gap: .375rem; }
 .facet-row label { display: inline-flex; align-items: center; gap: .375rem; min-height: var(--aec-target); margin: 0; padding: .25rem .75rem; border: 1px solid var(--border-color); border-radius: 999px; color: var(--text-color); cursor: pointer; }

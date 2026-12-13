@@ -3,11 +3,13 @@
     {% set running = experiments|selectattr('status', 'equalto', 'running')|list %}
     <div class="card" id="experiment-progress" hx-get="/fragments/experiments" hx-trigger="refresh{% if running %}, every 3s{% endif %}" hx-swap="outerHTML" data-request-scope>
         <h2 class="icon-heading">{{ glyph('history') }} Existing Experiments</h2>
-        <p class="error" role="alert" tabindex="-1" data-request-error></p>
+        <p role="status" data-poll-status></p>
+        <button type="button" hidden data-poll-retry>Retry live updates</button>
+        <p class="error" role="alert" tabindex="-1" id="experiment-action-error" hx-preserve="true" data-request-error></p>
         <p role="status">{{ running|length }} active experiments</p>
         {% if experiments %}
-            {% for exp in experiments %}
-            <div class="experiment-card">
+            {% for exp in experiments|reverse %}
+            <div class="experiment-card" id="experiment-{{ exp.id }}" tabindex="-1">
                 <div class="result-header">
                     <h3>{{ exp.title }}</h3>
                     <span class="status-badge status-{{ exp.status }}">
@@ -42,7 +44,7 @@
                     <strong>Runs ({{ exp.runIds | length }}):</strong>
                     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;">
                     {% for run_id in exp.runIds %}
-                        <a href="/?runId={{ run_id|urlencode }}">{{ run_id }} · {{ exp.conditionStates.get(run_id, 'unknown') }}</a>
+                        <a href="/runs?runId={{ run_id|urlencode }}#run-history">{{ run_id }} · {{ exp.conditionStates.get(run_id, 'unknown') }}</a>
                     {% endfor %}
                     </div>
                 </div>

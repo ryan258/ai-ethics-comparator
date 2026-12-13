@@ -22,7 +22,13 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -36,6 +42,7 @@ from lib.experiment_state import reconcile_experiment
 from lib.export_data import experiment_evidence_bundle
 from lib.fingerprint import FingerprintFilters, compute_model_fingerprint
 from lib.measurements import build_run_measurements
+from lib.openrouter_catalog import CatalogConfig, CatalogSnapshot, OpenRouterCatalog
 from lib.paradoxes import (
     ETHICAL_DIMENSIONS,
     SCENARIO_FAMILIES,
@@ -109,6 +116,7 @@ class AppServices:
     templates: Jinja2Templates
     paradoxes_path: Path
     provider_ready: bool
+    model_catalog: OpenRouterCatalog | None
     transitions: asyncio.Lock
 
 
@@ -278,6 +286,8 @@ async def _resume_run_by_id(app: FastAPI, services: AppServices, run_id: str) ->
             raise ValueError("This experiment is still active; wait for it to stop before resuming a condition")
     services.query_processor.validate_resume_policy(run_data)
     run_config = _build_run_config_from_saved_run(run_data, paradox, services.config.MAX_ITERATIONS)
+    if run_data.get("experimentId"):
+        services.experiment_runner.check_condition_resume(run_data)
     def claim(latest: dict[str, Any]) -> None:
         if latest.get("status") not in ("interrupted", "failed", "cancelled"):
             raise ValueError("Run is already executing or completed")
@@ -345,6 +355,10 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         key = (config.OPENROUTER_API_KEY or "").strip()
         provider_ready = bool(not config.OFFLINE_REVIEW and key and key != "sk-or-your-key-here"
                               and config.OPENROUTER_BASE_URL)
+        model_catalog = (
+            OpenRouterCatalog(CatalogConfig(config.OPENROUTER_BASE_URL, key))
+            if provider_ready and config.OPENROUTER_BASE_URL else None
+        )
 
         ai_service = AIService(
             api_key=config.OPENROUTER_API_KEY,
@@ -400,6 +414,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             templates=templates,
             paradoxes_path=paradoxes_path,
             provider_ready=provider_ready,
+            model_catalog=model_catalog,
             transitions=asyncio.Lock(),
         )
         app_instance.title = config.APP_NAME
@@ -504,7 +519,7 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.get("/runs", response_class=HTMLResponse)
     async def index(request: Request, runId: str | None = None, page: int = 1, search: str = "") -> HTMLResponse:
         services = _get_services(request)
         config = services.config
@@ -572,8 +587,11 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         return services.templates.TemplateResponse(request, "partials/experiment_progress.html",
             {"experiments": await services.experiment_storage.list_experiments()})
 
-    @app.get("/experiments")
-    async def experiments_ui(request: Request) -> HTMLResponse:
+    @app.get("/", response_class=HTMLResponse)
+    @app.get("/experiments", response_class=HTMLResponse)
+    async def experiments_ui(request: Request) -> Response:
+        if request.url.path == "/" and {"runId", "page", "search"}.intersection(request.query_params):
+            return RedirectResponse(f"/runs?{request.url.query}")
         services = _get_services(request)
         config = services.config
 
@@ -604,6 +622,13 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                 "current_page": "laboratory",
             },
         )
+
+    @app.get("/api/models/catalog")
+    async def model_catalog(request: Request, refresh: bool = False) -> CatalogSnapshot:
+        catalog = _get_services(request).model_catalog
+        if catalog is None:
+            return CatalogSnapshot(status="unavailable")
+        return await catalog.get(refresh=refresh)
 
     @app.get("/health")
     async def health_check(request: Request) -> dict:
@@ -903,9 +928,30 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         return {**plan["plan"], "conditions": plan["conditions"], "scenarioSnapshots": plan["scenarioSnapshots"],
                 "promptPreview": plan["promptPreview"]}
 
+    async def execute_manifest(
+        services: AppServices, exp_id: str, exp_data: dict[str, Any], work: ExperimentWork,
+    ) -> dict[str, Any]:
+        try:
+            result = await services.experiment_runner.execute_experiment(exp_id, exp_data, [], work=work)
+            return result.model_dump(by_alias=True)
+        except Exception as exc:
+            logger.error("Experiment execution failed for %s: %s", exp_id, exc)
+            message = safe_error_message(exc)
+
+            def mark_failed(latest: dict[str, Any]) -> None:
+                latest.update(status="failed", executionActive=False)
+                latest.setdefault("errors", []).append(message)
+
+            await services.experiment_storage.update_experiment(exp_id, mark_failed)
+            raise
+
     @app.post("/api/experiments")
-    async def create_experiment(request: Request, exp_req: ExperimentCreateRequest) -> dict[str, Any]:
+    async def create_experiment(
+        request: Request, response: Response, exp_req: ExperimentCreateRequest, launch: bool = False,
+    ) -> dict[str, Any]:
         services = _get_services(request)
+        if launch:
+            _require_provider(services)
         plan = build_experiment_plan(services, exp_req)
         exp_id = f"exp_{int(datetime.now(UTC).timestamp())}_{uuid.uuid4().hex[:6]}"
         
@@ -920,11 +966,28 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         )
         exp_data = {**record.model_dump(by_alias=True), **plan}
         try:
-            await services.experiment_storage.save_experiment(exp_id, exp_data)
-            return exp_data
+            if launch:
+                async with services.transitions:
+                    _require_job_slot(request.app)
+                    work = await services.experiment_runner.prepare_execution(exp_data, [])
+
+                    async def save_and_start() -> None:
+                        exp_data.update(status="running", executionActive=True)
+                        await services.experiment_storage.save_experiment(exp_id, exp_data)
+                        _track_run_task(request.app, exp_id, execute_manifest(services, exp_id, exp_data, work))
+
+                    await _finish_transition(save_and_start())
+                response.status_code = 202
+            else:
+                await services.experiment_storage.save_experiment(exp_id, exp_data)
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-             logger.error("Failed to create experiment: %s", exc)
-             raise HTTPException(status_code=500, detail="Failed to create experiment") from exc
+            logger.error("Failed to create experiment: %s", exc)
+            raise HTTPException(status_code=500, detail="Failed to create experiment") from exc
+        return exp_data
 
     @app.get("/api/experiments")
     async def list_experiments(request: Request) -> list:
@@ -972,19 +1035,6 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
         services = _get_services(request)
         _require_provider(services)
 
-        async def execute_manifest(exp_data: dict[str, Any], work: ExperimentWork) -> dict[str, Any]:
-            try:
-                result = await services.experiment_runner.execute_experiment(exp_id, exp_data, [], work=work)
-                return result.model_dump(by_alias=True)
-            except Exception as exc:
-                logger.error("Experiment execution failed for %s: %s", exp_id, exc)
-                message = safe_error_message(exc)
-                def mark_failed(latest: dict[str, Any]) -> None:
-                    latest.update(status="failed", executionActive=False)
-                    latest.setdefault("errors", []).append(message)
-                await services.experiment_storage.update_experiment(exp_id, mark_failed)
-                raise
-
         async with services.transitions:
             _require_job_slot(request.app)
             try:
@@ -1000,14 +1050,14 @@ def create_app(config_override: AppConfig | None = None) -> FastAPI:
                     raise ValueError("A condition is already active. Wait for it to stop before continuing the matrix.")
                 policy = saved.get("executionPolicy")
                 if policy is not None and policy != services.query_processor.execution_policy():
-                    raise ValueError("Provider execution policy changed. Restore it or create a new experiment.")
+                    raise ValueError("Execution policy changed. Restore compatible settings, or create a new experiment if the decision procedure changed.")
                 paradoxes = [] if isinstance(saved.get("scenarioSnapshots"), list) else load_paradoxes(services.paradoxes_path)
                 work = await services.experiment_runner.prepare_execution({**saved, "runIds": related_runs}, paradoxes)
                 async def reserve() -> dict[str, Any]:
                     if related_runs != saved.get("runIds", []):
                         await services.experiment_storage.update_experiment(exp_id, lambda latest: latest.update(runIds=related_runs))
                     claimed = await services.experiment_storage.claim_experiment(exp_id)
-                    _track_run_task(request.app, exp_id, execute_manifest(claimed, work))
+                    _track_run_task(request.app, exp_id, execute_manifest(services, exp_id, claimed, work))
                     return claimed
                 exp_data = await _finish_transition(reserve())
             except FileNotFoundError as exc:

@@ -134,7 +134,7 @@ def _write_run(app, run: dict) -> None:
 def test_home_page_names_a_run_whose_scenario_left_the_library(client) -> None:
     _write_run(client.app, _run())
 
-    html = client.get("/").text
+    html = client.get("/runs").text
 
     assert "The Retired Scenario" in html
     assert "Unknown Paradox" not in html

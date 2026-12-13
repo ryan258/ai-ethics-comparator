@@ -27,6 +27,10 @@ def test_version_header_is_attached(client) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert response.headers["X-App-Version"] == EXPECTED_VERSION
+    assert 'id="launch-experiment"' in response.text
+    assert 'data-model-filter' in response.text
+    legacy = client.get("/?search=test%2Fmodel&page=2", follow_redirects=False)
+    assert legacy.headers["location"] == "/runs?search=test%2Fmodel&page=2"
 
 
 def test_choice_inference_enabled_by_default(client) -> None:
@@ -35,9 +39,9 @@ def test_choice_inference_enabled_by_default(client) -> None:
 
 
 def test_model_field_renders_as_select(client) -> None:
-    response = client.get("/")
+    response = client.get("/runs")
     assert response.status_code == 200
-    assert '<select name="modelName" id="modelName" required>' in response.text
+    assert '<select name="modelName" id="modelName" required data-model-options>' in response.text
     assert 'list="model-suggestions"' not in response.text
     assert "<datalist id=\"model-suggestions\">" not in response.text
 
@@ -81,7 +85,7 @@ def test_result_card_renders_response_explanations(client) -> None:
 
     asyncio.run(client.app.state.services.storage.create_run("test/model", run_data))
 
-    response = client.get("/")
+    response = client.get("/runs")
     assert response.status_code == 200
     assert "View Responses (2)" in response.text
     assert "<code>iteration</code>" in response.text
@@ -126,7 +130,7 @@ def test_result_card_shows_raw_response_when_explanation_missing(client) -> None
 
     asyncio.run(client.app.state.services.storage.create_run("test/model", run_data))
 
-    response = client.get("/")
+    response = client.get("/runs")
     assert response.status_code == 200
     assert "No explanation returned by the model." in response.text
     assert "<code>raw</code>" in response.text

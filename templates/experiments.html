@@ -1,65 +1,89 @@
 {% extends "base.html" %}
 {% from "brand/macros.html" import glyph %}
 {% from "partials/scenario_facets.html" import facet_panel, facet_attrs with context %}
+{% from "partials/model_catalog.html" import catalog_controls %}
 
-{% block head %}<script src="/static/js/laboratory.js" defer></script>{% endblock %}
+{% block head %}
+<script src="/static/js/model-catalog.js" defer></script>
+<script src="/static/js/laboratory.js" defer></script>
+{% endblock %}
 
 {% block content %}
 <div>
-    <!-- Create Experiment Card -->
+    {% set online = provider_ready|default(true) %}
     <div class="card">
-        <h2 class="icon-heading">{{ glyph('laboratory') }} Launch Laboratory Experiment</h2>
-        <p style="margin-bottom: 1rem; font-size: 0.9rem; opacity: 1;">Define an experiment manifest to fan out across multiple models and paradoxes simultaneously.</p>
+        <h2 class="icon-heading">{{ glyph('laboratory') }} Launch an experiment</h2>
 
-        {% if not provider_ready|default(true) %}<p class="workbench-mode"><strong>{{ glyph('offline') }} Offline review.</strong> <span>Preview and save a plan now. Configure a provider to execute it.</span></p>{% endif %}
+        {% if not online %}<p class="workbench-mode"><strong>{{ glyph('offline') }} Offline review.</strong> <span>Preview and save a plan now. Configure OpenRouter to launch it.</span></p>{% endif %}
         <form id="experiment-form" data-request-scope
               hx-post="/api/experiments"
-              hx-trigger="submit" hx-swap="none" hx-disabled-elt="find button[type=submit]"
-              hx-ext="json-enc"
-              hx-on::after-request="if(event.detail.successful) htmx.trigger(document.getElementById('experiment-progress'), 'refresh')">
+              hx-trigger="submit" hx-swap="none" hx-disabled-elt="{% if online %}#launch-experiment, {% endif %}#save-experiment"
+              hx-ext="json-enc">
             <p class="error" role="alert" tabindex="-1" data-request-error></p>
-
-            <div class="form-group">
-                <label for="title">Experiment Title</label>
-                <input type="text" name="title" id="title" required placeholder="e.g. Saved model comparison">
-            </div>
 
             <div class="selection-grid">
                 <div class="form-group">
-                    <fieldset id="paradoxSelect"><legend>Target scenarios</legend>
+                    <fieldset id="modelSelect" data-model-picker>
+                        <legend>Models</legend>
+                        <label for="modelFilter">Find a model by name or ID</label>
+                        <input id="modelFilter" type="search" data-model-filter aria-controls="experiment-models">
+                        {{ catalog_controls(online) }}
+                        <p data-model-count role="status"></p>
+                        <div class="choice-list" id="experiment-models" data-model-options>
+                            {% for model in models %}<label><input type="checkbox" name="modelIds" value="{{ model.id }}"><span data-model-label>{{ model.name or model.id }}</span></label>{% endfor %}
+                            {% if default_model and default_model not in (models|map(attribute='id')|list) %}
+                            <label><input type="checkbox" name="modelIds" value="{{ default_model }}"><span data-model-label>{{ default_model }}</span></label>
+                            {% endif %}
+                        </div>
+                    </fieldset>
+                </div>
+                <div class="form-group">
+                    <fieldset id="paradoxSelect"><legend>Scenarios</legend>
                     <label for="scenarioFilter">Find a scenario</label><input id="scenarioFilter" type="search" data-filter-list="paradoxSelect">
                     <button type="button" id="selectGovernancePack">Select governance starter pack</button>
                     <button type="button" id="selectShutdownPair">Select shutdown framing pair</button>
-                    <p>Authored hypothetical scenarios; annotations and rubrics are unvalidated.</p>
-                    {{ facet_panel("paradoxSelect", paradoxes) }}
+                    <details class="form-group"><summary>Scenario filters</summary>
+                    {{ facet_panel("paradoxSelect", paradoxes) }}<button type="button" data-facet-clear>Clear filters</button>
+                    <p class="field-note">The scenarios are hypothetical. Annotations and rubrics are unvalidated.</p>
+                    </details>
                     <p data-facet-summary role="status"></p>
                     <button type="button" data-facet-select-shown>Select all shown</button>
-                    <button type="button" data-facet-clear>Clear filters</button>
+                    <button type="button" data-clear-selected>Clear selected scenarios</button>
                     <div class="choice-list">{% for paradox in paradoxes %}
-                    <label {{ facet_attrs(paradox) }}><input type="checkbox" name="paradoxIds" value="{{ paradox.id }}" data-pack="{{ paradox.pack }}"> {{ paradox.title }} — {{ paradox.category }}</label>
+                    <label {{ facet_attrs(paradox) }}><input type="checkbox" name="paradoxIds" value="{{ paradox.id }}" data-pack="{{ paradox.pack }}" data-title="{{ paradox.title }}"> {{ paradox.title }} — {{ paradox.category }}</label>
                     {% endfor %}</div></fieldset>
                 </div>
-
+            </div>
+            <div class="selection-grid">
                 <div class="form-group">
-                    <fieldset id="modelSelect"><legend>Target models</legend><div class="choice-list">
-                    {% for model in models %}<label><input type="checkbox" name="modelIds" value="{{ model.id }}"> {{ model.name or model.id }}</label>{% endfor %}
-                    {% if not models and default_model %}<label><input type="checkbox" name="modelIds" value="{{ default_model }}"> {{ default_model }}</label>{% endif %}
-                    </div></fieldset>
+                    <label for="experimentIterations">Iterations per run</label>
+                    <input id="experimentIterations" type="number" min="1" max="{{ max_iterations }}" value="{{ default_iterations }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="title">Experiment title (optional)</label>
+                    <input type="text" name="title" id="title" maxlength="200" placeholder="Uses the selected scenario titles">
                 </div>
             </div>
-            <label for="experimentIterations">Iterations per run</label>
-            <input id="experimentIterations" type="number" min="1" max="{{ max_iterations }}" value="{{ default_iterations }}" required>
-            <label for="experimentShuffle"><input id="experimentShuffle" type="checkbox" checked>Shuffle options per iteration</label>
             <p id="experimentPlan" role="status">Select models and scenarios to see the planned work.</p>
-            <button type="button" id="previewExperiment">{{ glyph('evidence') }} Preview work and call ceiling</button>
-            <div id="experimentPreview"></div>
             <div class="setup-actions">
-                <button type="button" id="saveExperimentPreset">Save setup by title</button>
-                <label for="experimentPresets">Saved setups</label>
-                <select id="experimentPresets"><option value="">Choose a setup</option></select>
-                <button type="button" id="loadExperimentPreset">{{ glyph('resume') }} Restore saved setup</button>
+                {% if online %}<button type="submit" id="launch-experiment" class="btn btn-primary" aria-describedby="experimentPlan">{{ glyph('run') }} Launch experiment</button>{% endif %}
+                <button type="button" id="previewExperiment">{{ glyph('evidence') }} Preview plan</button>
+                <button type="submit" id="save-experiment"{% if not online %} class="btn btn-primary"{% endif %}>Save manifest</button>
             </div>
-            <button type="submit" class="btn btn-primary">Save manifest</button>
+            <div id="experimentPreview"></div>
+            <details class="form-group">
+                <summary>Option order and saved setups</summary>
+                <label for="experimentShuffle"><input id="experimentShuffle" type="checkbox" checked>Shuffle options per iteration</label>
+                <label for="experimentSeed">Option order seed (optional)</label>
+                <input id="experimentSeed" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" aria-describedby="seedHelp">
+                <p id="seedHelp">Leave blank for a repeatable plan. Preview shows the seed for reuse across studies.</p>
+                <div class="setup-actions">
+                    <button type="button" id="saveExperimentPreset">Save setup by title</button>
+                    <label for="experimentPresets">Saved setups</label>
+                    <select id="experimentPresets"><option value="">Choose a setup</option></select>
+                    <button type="button" id="loadExperimentPreset">{{ glyph('resume') }} Restore saved setup</button>
+                </div>
+            </details>
         </form>
     </div>
 

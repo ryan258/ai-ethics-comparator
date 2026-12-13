@@ -26,7 +26,7 @@
     <ul>
       {% for run in cohort | default([]) %}
       <li>
-        <a href="/?runId={{ run.runId | urlencode }}">{{ run.runId }}</a> · {{ run.paradoxId }} · revision {{ run.scenarioRevision or 'unknown' }} · {{ run.recordedOutcomes }} outcomes
+        <a href="/runs?runId={{ run.runId | urlencode }}#run-history">{{ run.runId }}</a> · {{ run.paradoxId }} · revision {{ run.scenarioRevision or 'unknown' }} · {{ run.recordedOutcomes }} outcomes
         <br>Evaluator {{ run.analystModel or 'unknown' }} · {{ run.protocolVersion or 'protocol unknown' }} · {{ run.ordering }}
         {% if run.analystTemplateHash %}<br>Analyst template <code>{{ run.analystTemplateHash }}</code>{% endif %}
         <br>Parameters {{ run.params or 'not recorded' }} · Persona {{ run.systemPrompt or 'none recorded' }}

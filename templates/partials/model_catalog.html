@@ -1,0 +1,11 @@
+{% macro catalog_controls(online) %}
+{% if online %}
+<div class="model-catalog-controls">
+    <span data-catalog-status role="status">Loading OpenRouter models and prices…</span>
+    <button type="button" data-catalog-refresh>Refresh prices</button>
+</div>
+<p class="field-note">Listed rates in USD per million input and output tokens. Actual charges depend on usage.</p>
+{% else %}
+<p class="field-note">Configured models are available for offline setup.</p>
+{% endif %}
+{% endmacro %}

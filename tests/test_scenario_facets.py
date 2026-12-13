@@ -22,7 +22,7 @@ def test_scenario_labels_carry_facet_data(client) -> None:
 
 
 def test_single_run_picker_renders_compact_facets(client) -> None:
-    html = client.get("/").text
+    html = client.get("/runs").text
     assert 'data-facet-target="paradoxId"' in html
     assert 'data-facet="dimensions"' in html and 'data-facet="family"' in html
     assert 'data-facet="pack"' not in html

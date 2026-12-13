@@ -76,7 +76,7 @@ class FragmentText(HTMLParser):
 def test_run_json_dump_uses_supported_html_fragment_swap(client: TestClient) -> None:
     """The preview target receives a server-escaped fragment for a supported swap."""
     _write_run(client.app)
-    response = client.get("/")
+    response = client.get("/runs")
     assert response.status_code == 200
     triggers = re.findall(r"<summary\b[^>]*hx-get=\"/api/runs/[^\"]+\"[^>]*>", response.text)
     assert triggers, "expected a lazy-loading run JSON trigger in the page"
@@ -110,7 +110,7 @@ def test_stored_model_output_is_escaped_in_rendered_card(client: TestClient) -> 
     """Model output rendered directly into the card must be escaped by Jinja."""
     _write_run(client.app)
 
-    html = client.get("/").text
+    html = client.get("/runs").text
 
     assert "<script>alert(2)</script>" not in html
     assert "<em>fixture</em>" not in html

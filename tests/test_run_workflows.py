@@ -4,6 +4,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock
 
+import httpx
+
 from lib.evidence import ANALYSIS_VERSION, evidence_hash, valid_insight
 from lib.paradoxes import ETHICAL_DIMENSIONS
 
@@ -74,6 +76,61 @@ def test_lab_launch_claims_once_and_returns_promptly(client, monkeypatch):
     assert client.post(route).status_code == 202
     assert client.post(route).status_code == 409
     assert 'experimentIterations' in client.get('/experiments').text
+
+
+def test_direct_launch_persists_manifest_before_starting(client, monkeypatch) -> None:
+    async def blocked(*args: object, **kwargs: object) -> None:
+        await asyncio.Event().wait()
+
+    services = client.app.state.services
+    monkeypatch.setattr(services.query_processor.ai_service, "get_model_response", blocked)
+    pdx = client.get("/api/paradoxes").json()[0]["id"]
+    setup = {"title": "Direct launch", "paradoxIds": [pdx],
+             "conditions": [{"modelName": "new/live-model:free", "iterations": 1}]}
+    response = client.post("/api/experiments?launch=true", json=setup)
+    assert response.status_code == 202
+    experiment = response.json()
+    exp_id = experiment["id"]
+    saved = client.get(f"/api/experiments/{exp_id}").json()
+    assert saved["status"] == "running" and saved["executionActive"]
+    assert saved["scenarioSnapshots"][0]["id"] == pdx
+    assert saved["conditions"][0]["modelName"] == "new/live-model:free"
+    assert f'id="experiment-{exp_id}"' in client.get("/fragments/experiments").text
+    assert client.post(f"/api/experiments/{exp_id}/execute").status_code == 409
+    assert client.post(f"/api/experiments/{exp_id}/stop").status_code == 200
+
+    monkeypatch.setattr(services, "provider_ready", False)
+    assert client.post("/api/experiments?launch=true", json=setup).status_code == 503
+    assert len(client.get("/api/experiments").json()) == 1
+    assert client.post("/api/experiments", json=setup).json()["status"] == "pending"
+
+
+def test_catalog_reads_converts_and_retains_last_prices(client, monkeypatch) -> None:
+    calls: list[httpx.Request] = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert request.url.path == "/api/v1/models"
+        assert request.headers["Authorization"] == "Bearer test/dummy-key"
+        if len(calls) > 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"data": [
+            {"id": "new/model", "name": "New model", "pricing": {"prompt": "0.0000005", "completion": "0.000002"}},
+            {"id": "new/free:free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "new/variable", "pricing": {"prompt": "-1", "completion": "NaN"}},
+            {"id": "new/image", "architecture": {"output_modalities": ["image"]}},
+            {"id": "bad model id"},
+        ]})
+
+    http_client = httpx.AsyncClient
+    monkeypatch.setattr("lib.openrouter_catalog.httpx.AsyncClient", lambda: http_client(transport=httpx.MockTransport(upstream)))
+    fresh = client.get("/api/models/catalog").json()
+    prices = {model["id"]: (model["input_per_million"], model["output_per_million"]) for model in fresh["models"]}
+    assert fresh["status"] == "live" and fresh["fetched_at"]
+    assert prices == {"new/model": (0.5, 2), "new/free:free": (0, 0), "new/variable": (None, None)}
+    assert client.get("/api/models/catalog").json() == fresh and len(calls) == 1
+    stale = client.get("/api/models/catalog?refresh=true").json()
+    assert stale == {**fresh, "status": "stale"} and len(calls) == 2
 
 
 def test_actual_html_reports_are_printable_and_make_no_model_calls(client, monkeypatch):

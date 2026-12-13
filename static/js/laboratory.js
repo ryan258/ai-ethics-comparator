@@ -3,6 +3,7 @@ const modelSelect = document.getElementById("modelSelect");
 const scenarioSelect = document.getElementById("paradoxSelect");
 const iterationField = document.getElementById("experimentIterations");
 const shuffleField = document.getElementById("experimentShuffle");
+const seedField = document.getElementById("experimentSeed");
 const titleField = document.getElementById("title");
 const presetSelect = document.getElementById("experimentPresets");
 const previewRegion = document.getElementById("experimentPreview");
@@ -15,13 +16,18 @@ function checked(group) {
 }
 
 function experimentPayload() {
+    const scenarios = Array.from(scenarioSelect.querySelectorAll("input[name=paradoxIds]:checked"));
+    const inferredTitle = scenarios.length > 1
+        ? `${scenarios[0].dataset.title} + ${scenarios.length - 1} more`
+        : scenarios[0]?.dataset.title;
     return {
-        title: titleField.value.trim(),
-        paradoxIds: checked(scenarioSelect),
+        title: titleField.value.trim() || inferredTitle?.slice(0, 200) || "Untitled experiment",
+        paradoxIds: scenarios.map(input => input.value),
         conditions: checked(modelSelect).map(modelName => ({
             modelName,
             iterations: Number(iterationField.value),
             shuffleOptions: shuffleField.checked,
+            ...(seedField.value ? {shuffleSeed: seedField.value} : {}),
         })),
     };
 }
@@ -41,12 +47,19 @@ function validateSelection(payload) {
 
 experimentForm.addEventListener("input", event => {
     // Filtering changes what is shown, not what is selected: keep the preview.
-    if (event.target.closest(".facet-panel") || event.target.dataset.filterList) return;
+    if (event.target.closest(".facet-panel") || event.target.dataset.filterList || "modelFilter" in event.target.dataset) return;
     const payload = experimentPayload();
     const runs = payload.paradoxIds.length * payload.conditions.length;
     planStatus.textContent = `${runs} planned runs · ${runs * Number(iterationField.value)} primary iterations`;
+    if (payload.conditions.length > 10 || payload.paradoxIds.length > ScenarioFacets.capacity(payload.conditions.length)) {
+        planStatus.textContent += " · " + validateSelection(payload);
+    }
     previewRegion.replaceChildren();
     formError.textContent = "";
+});
+
+experimentForm.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.matches("input[type=search]")) event.preventDefault();
 });
 
 experimentForm.addEventListener("htmx:configRequest", event => {
@@ -58,12 +71,23 @@ experimentForm.addEventListener("htmx:configRequest", event => {
         showError(error);
         return;
     }
+    if (event.detail.triggeringEvent?.submitter?.id === "launch-experiment") {
+        event.detail.path = "/api/experiments?launch=true";
+    }
     delete event.detail.parameters.modelIds;
     Object.assign(event.detail.parameters, payload);
 });
 
 experimentForm.addEventListener("htmx:afterRequest", event => {
-    if (event.detail.successful && event.detail.elt === experimentForm) planStatus.textContent = "Manifest saved. Execute it when ready.";
+    if (!event.detail.successful || event.detail.elt !== experimentForm) return;
+    const {xhr} = event.detail;
+    const experiment = JSON.parse(xhr.responseText);
+    const progress = document.getElementById("experiment-progress");
+    const link = document.createElement("a");
+    link.href = `#experiment-${experiment.id}`;
+    link.textContent = "Track experiment";
+    planStatus.replaceChildren(xhr.status === 202 ? "Experiment launched. " : "Manifest saved. ", link);
+    htmx.trigger(progress, "refresh");
 });
 
 document.getElementById("previewExperiment").addEventListener("click", async event => {
@@ -83,6 +107,10 @@ document.getElementById("previewExperiment").addEventListener("click", async eve
         if (JSON.stringify(payload) !== JSON.stringify(experimentPayload())) return;
         if (!response.ok) return showError(requestMessage(data));
         planStatus.textContent = `${data.runs} runs · ${data.primaryIterations} primary iterations · up to ${data.maximumProviderRequests} provider requests with fallbacks and retries`;
+        if (shuffleField.checked && !seedField.value && data.conditions[0]?.shuffleSeed != null) {
+            seedField.value = String(data.conditions[0].shuffleSeed);
+            planStatus.textContent += ` · Option order seed ${seedField.value} retained`;
+        }
         const details = document.createElement("details");
         const summary = document.createElement("summary");
         summary.textContent = "View scenario snapshots, option order and settings";
@@ -130,7 +158,7 @@ document.getElementById("saveExperimentPreset").addEventListener("click", () => 
     try {
         const title = titleField.value.trim();
         const setup = {title, models: checked(modelSelect), scenarios: checked(scenarioSelect),
-            iterations: Number(iterationField.value), shuffle: shuffleField.checked};
+            iterations: Number(iterationField.value), shuffle: shuffleField.checked, seed: seedField.value};
         localStorage.setItem(presetKey, JSON.stringify([setup, ...presets().filter(item => item.title !== title)].slice(0, 25)));
         refreshPresetOptions(title);
         planStatus.textContent = "Setup saved on this device.";
@@ -141,12 +169,14 @@ document.getElementById("loadExperimentPreset").addEventListener("click", () => 
     try {
         const preset = presets().find(item => item.title === presetSelect.value);
         if (!preset) return showError("Choose a saved setup to restore.");
-        for (const [group, values] of [[modelSelect, preset.models], [scenarioSelect, preset.scenarios]]) {
-            for (const box of group.querySelectorAll("input[type=checkbox][name]")) box.checked = Array.isArray(values) && values.includes(box.value);
+        modelSelect.dispatchEvent(new CustomEvent("model-picker:restore", {detail: preset.models}));
+        for (const box of scenarioSelect.querySelectorAll("input[name=paradoxIds]")) {
+            box.checked = Array.isArray(preset.scenarios) && preset.scenarios.includes(box.value);
         }
         titleField.value = preset.title;
         iterationField.value = Math.min(Number(iterationField.max), Math.max(1, Number(preset.iterations) || Number(iterationField.defaultValue)));
         shuffleField.checked = preset.shuffle !== false;
+        seedField.value = preset.seed || "";
         experimentForm.dispatchEvent(new Event("input"));
         document.getElementById("scenarioFilter").dispatchEvent(new Event("input", {bubbles: true}));
     } catch { showError("Saved setup could not be read."); }

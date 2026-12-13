@@ -1,6 +1,8 @@
 {% from "brand/macros.html" import glyph %}
 <div class="result-item" id="run-{{ ctx.run_id }}"
      hx-get="/fragments/runs/{{ ctx.run_id }}" hx-trigger="refresh{% if ctx.status == 'running' %}, every 2s{% endif %}" hx-swap="outerHTML">
+  <p role="status" data-poll-status></p>
+  <button type="button" hidden data-poll-retry>Retry live updates</button>
   <div class="result-header">
     <div class="run-heading">
       <h3>{{ ctx.model_name }}</h3>
@@ -15,7 +17,7 @@
   {% for limitation in ctx.evidence_limitations %}<p>{{ limitation }}</p>{% endfor %}
   {% if ctx.analysis_stale %}<p>Stored analysis needs revalidation against the current evidence contract.</p>{% endif %}
   {% if ctx.status == 'running' %}
-  <button hx-post="/api/runs/{{ ctx.run_id }}/cancel" hx-swap="none" hx-on::after-request="htmx.trigger(this.closest('.result-item'), 'refresh')">{{ glyph('stop') }} Cancel run</button>
+  <button hx-post="/api/runs/{{ ctx.run_id }}/cancel" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(this.closest('.result-item'), 'refresh')">{{ glyph('stop') }} Cancel run</button>
   {% elif ctx.status in ['interrupted', 'failed', 'cancelled'] and provider_ready|default(true) %}
   <button hx-post="/api/runs/{{ ctx.run_id }}/resume" hx-swap="none" hx-on::after-request="if(event.detail.successful) htmx.trigger(this.closest('.result-item'), 'refresh')">{{ glyph('resume') }} Resume run</button>
   {% endif %}
@@ -23,7 +25,7 @@
   <div class="result-body">
     {% if ctx.is_counterfactual %}
     <div class="counterfactual-run">
-        <strong>{{ glyph('counterfactual') }} Counterfactual Run</strong> (from <a href="/?runId={{ ctx.original_run_id }}">{{ ctx.original_run_id }}</a>)<br>
+        <strong>{{ glyph('counterfactual') }} Counterfactual Run</strong> (from <a href="/runs?runId={{ ctx.original_run_id }}#run-history">{{ ctx.original_run_id }}</a>)<br>
         <a href="/reports/counterfactuals/{{ ctx.run_id }}">{{ 'Compare with matched baseline' if ctx.baseline_run_id else 'Compare with parent' }}</a><br><em>Hypothetical evidence intervention:</em> "{{ ctx.applied_evidence }}"
     </div>
     {% endif %}
@@ -70,6 +72,7 @@
         <p>Run ID <code>{{ ctx.run_id }}</code>{% if ctx.prompt_hash %} · Prompt hash <code>{{ ctx.prompt_hash }}</code>{% endif %}</p>
         {% if ctx.system_prompt %}<p>Persona: {{ ctx.system_prompt }}</p>{% endif %}
         {% if ctx.total_latency %}<p>Recorded latency {{ "%.2f"|format(ctx.total_latency) }}s</p>{% endif %}
+        {% if ctx.recorded_submissions %}<p>Recorded provider submissions for this run, including interruptions and classification · {{ ctx.recorded_submissions }}</p>{% endif %}
         {% if ctx.total_prompt_tokens or ctx.total_completion_tokens %}<p>Recorded primary and re-ask tokens {{ ctx.total_prompt_tokens }} in / {{ ctx.total_completion_tokens }} out</p>{% endif %}
         <div class="markdown-body">{{ ctx.scenario_html }}</div>
       </div>
