@@ -109,7 +109,7 @@ def test_no_dimension_saturates_the_library() -> None:
 
     This is the same failure D-02 fixed in the fingerprint: a metric pinned near
     its ceiling looks confident and discriminates nothing. Pinning it here stops
-    a future lexicon edit from quietly reintroducing it.
+    a future coding change from quietly reintroducing it.
     """
     paradoxes = load_paradoxes(PARADOXES_PATH)
     total = len(paradoxes)
@@ -118,7 +118,7 @@ def test_no_dimension_saturates_the_library() -> None:
         share = sum(1 for p in paradoxes if dimension in p.get("dimensions", [])) / total
         assert share < 0.85, (
             f"{dimension} covers {share:.0%} of the library -- too broad to "
-            "stratify by. Tighten its lexicon in scripts/backfill_dimensions.py."
+            "stratify by. Review the tags against docs/content-codebook.md."
         )
 
 

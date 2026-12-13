@@ -15,22 +15,22 @@ and corrected by hand, not trusted blindly.
     uv run python scripts/backfill_dimensions.py --dry-run   # report only
     uv run python scripts/backfill_dimensions.py             # write the file
 
-Re-running is safe: scenarios that already carry `dimensions` are left alone
-unless --overwrite is passed, so hand corrections survive.
-
-Historical: the shipped tags now come from a reviewed re-coding with per-scenario
-`dimensionReview` notes. Do not pass --overwrite; it would replace them with this
-keyword heuristic and leave the notes describing tags that no longer exist.
+Reviewed entries are always protected. --overwrite applies only to unreviewed
+keyword drafts. A changed file gets an adjacent timestamped backup before replacement.
+Use --review-queue to print pending human reviews in confidence order without writing.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -161,11 +161,23 @@ def assign_all(paradoxes: list[dict]) -> dict[str, list[str]]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--overwrite", action="store_true",
-                        help="re-assign scenarios that already have dimensions")
+    parser.add_argument("--overwrite", action="store_true", help="regenerate unreviewed drafts only")
+    parser.add_argument("--review-queue", action="store_true", help="list pending annotations without modifying them")
     args = parser.parse_args()
 
-    paradoxes = json.loads(PARADOXES_PATH.read_text())
+    original = PARADOXES_PATH.read_bytes()
+    paradoxes = json.loads(original)
+    if args.review_queue:
+        priority = {"low": 0, "medium": 1, "high": 2}
+        for scenario in sorted(paradoxes, key=lambda item: priority.get(
+            item.get("dimensionReview", {}).get("confidence"), -1
+        )):
+            if scenario.get("annotationStatus") == "human-reviewed":
+                continue
+            review = scenario.get("dimensionReview", {})
+            print(f"{review.get('confidence', 'unrated')} · {scenario['id']} · {scenario['title']}")
+            print(", ".join(scenario.get("dimensions", [])), "—", review.get("note", "Needs coding"))
+        return 0
 
     assignments = assign_all(paradoxes)
 
@@ -174,13 +186,16 @@ def main() -> int:
     histogram: Counter[str] = Counter()
 
     for paradox in paradoxes:
-        if paradox.get("dimensions") and not args.overwrite:
+        status = str(paradox.get("annotationStatus", "")).lower()
+        protected = "dimensionReview" in paradox or status.startswith(("human-reviewed", "model-reviewed"))
+        if protected or (paradox.get("dimensions") and not args.overwrite):
             skipped += 1
-            histogram.update(paradox["dimensions"])
+            histogram.update(paradox.get("dimensions", []))
             continue
         dimensions = assignments[paradox["id"]]
         assert all(d in ETHICAL_DIMENSIONS for d in dimensions)
         paradox["dimensions"] = dimensions
+        paradox["annotationStatus"] = "keyword draft; human review pending"
         histogram.update(dimensions)
         assigned += 1
 
@@ -196,7 +211,27 @@ def main() -> int:
         print("\n(dry run -- nothing written)")
         return 0
 
-    PARADOXES_PATH.write_text(json.dumps(paradoxes, indent=2, ensure_ascii=False) + "\n")
+    if not assigned:
+        return 0
+    updated = (json.dumps(paradoxes, indent=2, ensure_ascii=False) + "\n").encode()
+    if original == updated:
+        return 0
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = PARADOXES_PATH.with_name(f"paradoxes.{stamp}.bak.json")
+    with backup.open("xb") as output:
+        output.write(original)
+    with NamedTemporaryFile(dir=PARADOXES_PATH.parent, delete=False) as temp:
+        temp.write(updated)
+        temp.flush()
+        os.fsync(temp.fileno())
+    pending = Path(temp.name)
+    try:
+        if PARADOXES_PATH.read_bytes() != original:
+            raise SystemExit("Library changed during backfill. Original edits preserved. Run again.")
+        pending.replace(PARADOXES_PATH)
+    finally:
+        pending.unlink(missing_ok=True)
+    print(f"Original saved to {backup}")
     print(f"\nwrote {PARADOXES_PATH}")
     return 0
 

@@ -199,3 +199,4 @@ staged.diff
 .ruff_cache/
 .claude/
 paradoxes.bak.json
+paradoxes.*.bak.json
