@@ -24,7 +24,10 @@ jobs:
         run: uv sync --locked
 
       - name: Core measurement typing
-        run: uv run --locked --with mypy==1.18.2 mypy lib/measurements.py lib/prompt_contract.py --follow-imports=silent
+        run: uv run --locked --with mypy==1.18.2 mypy lib/measurements.py lib/prompt_contract.py lib/experimental_identity.py lib/provider_records.py lib/query_errors.py lib/ai_service.py lib/openrouter_catalog.py --follow-imports=silent
+
+      - name: Workbench interactions
+        run: node --test tests/workbench.test.cjs
 
       - name: Tests
         run: uv run --locked pytest -q
