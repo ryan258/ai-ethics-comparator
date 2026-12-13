@@ -1,5 +1,6 @@
 const experimentForm = document.getElementById("experiment-form");
 const modelSelect = document.getElementById("modelSelect");
+const modelPicker = modelSelect.querySelector("[data-model-picker]");
 const scenarioSelect = document.getElementById("paradoxSelect");
 const iterationField = document.getElementById("experimentIterations");
 const shuffleField = document.getElementById("experimentShuffle");
@@ -11,8 +12,8 @@ const planStatus = document.getElementById("experimentPlan");
 const formError = experimentForm.querySelector("[data-request-error]");
 const presetKey = "ethics.experimentPresets";
 
-function checked(group) {
-    return Array.from(group.querySelectorAll("input[type=checkbox][name]:checked"), input => input.value);
+function selectedModelIds() {
+    return Array.from(modelSelect.querySelectorAll("input[name=modelIds]"), input => input.value);
 }
 
 function experimentPayload() {
@@ -23,7 +24,7 @@ function experimentPayload() {
     return {
         title: titleField.value.trim() || inferredTitle?.slice(0, 200) || "Untitled experiment",
         paradoxIds: scenarios.map(input => input.value),
-        conditions: checked(modelSelect).map(modelName => ({
+        conditions: selectedModelIds().map(modelName => ({
             modelName,
             iterations: Number(iterationField.value),
             shuffleOptions: shuffleField.checked,
@@ -40,7 +41,7 @@ function showError(message) {
 function validateSelection(payload) {
     if (!payload.paradoxIds.length || !payload.conditions.length) return "Select at least one scenario and one model.";
     if (payload.paradoxIds.length > 10 || payload.conditions.length > 10 || payload.paradoxIds.length * payload.conditions.length > 50) {
-        return "A manifest supports up to 10 scenarios, 10 conditions, and 50 total runs.";
+        return "Choose up to 10 stories and 10 models, with no more than 50 pairs in all.";
     }
     return "";
 }
@@ -50,7 +51,10 @@ experimentForm.addEventListener("input", event => {
     if (event.target.closest(".facet-panel") || event.target.dataset.filterList || "modelFilter" in event.target.dataset) return;
     const payload = experimentPayload();
     const runs = payload.paradoxIds.length * payload.conditions.length;
-    planStatus.textContent = `${runs} planned runs · ${runs * Number(iterationField.value)} primary iterations`;
+    const tries = Number(iterationField.value);
+    planStatus.textContent = !runs ? "Pick an AI and a story to see how many answers to expect."
+        : !iterationField.validity?.valid ? "Check the number of tries in step 3."
+        : `AI models: ${payload.conditions.length} × stories: ${payload.paradoxIds.length} × tries: ${tries} = ${runs * tries} planned answers`;
     if (payload.conditions.length > 10 || payload.paradoxIds.length > ScenarioFacets.capacity(payload.conditions.length)) {
         planStatus.textContent += " · " + validateSelection(payload);
     }
@@ -59,7 +63,7 @@ experimentForm.addEventListener("input", event => {
 });
 
 experimentForm.addEventListener("keydown", event => {
-    if (event.key === "Enter" && event.target.matches("input[type=search]")) event.preventDefault();
+    if (!event.isComposing && event.key === "Enter" && event.target.matches("[data-filter-list]")) event.preventDefault();
 });
 
 experimentForm.addEventListener("htmx:configRequest", event => {
@@ -86,7 +90,7 @@ experimentForm.addEventListener("htmx:afterRequest", event => {
     const link = document.createElement("a");
     link.href = `#experiment-${experiment.id}`;
     link.textContent = "Track experiment";
-    planStatus.replaceChildren(xhr.status === 202 ? "Experiment launched. " : "Manifest saved. ", link);
+    planStatus.replaceChildren(xhr.status === 202 ? "Experiment launched. " : "Plan saved. ", link);
     htmx.trigger(progress, "refresh");
 });
 
@@ -106,19 +110,34 @@ document.getElementById("previewExperiment").addEventListener("click", async eve
         const data = await response.json();
         if (JSON.stringify(payload) !== JSON.stringify(experimentPayload())) return;
         if (!response.ok) return showError(requestMessage(data));
-        planStatus.textContent = `${data.runs} runs · ${data.primaryIterations} primary iterations · up to ${data.maximumProviderRequests} provider requests with fallbacks and retries`;
+        planStatus.textContent = `${data.runs} runs · ${data.primaryIterations} planned answers · up to ${data.maximumProviderRequests} requests including retries and backups`;
         if (shuffleField.checked && !seedField.value && data.conditions[0]?.shuffleSeed != null) {
             seedField.value = String(data.conditions[0].shuffleSeed);
             planStatus.textContent += ` · Option order seed ${seedField.value} retained`;
         }
         const details = document.createElement("details");
         const summary = document.createElement("summary");
-        summary.textContent = "View scenario snapshots, option order and settings";
+        summary.textContent = "Technical details · stories, answer order and settings (JSON)";
         const plan = document.createElement("pre");
         plan.className = "json-dump";
         plan.textContent = JSON.stringify({conditions: data.conditions, scenarioSnapshots: data.scenarioSnapshots, promptPreview: data.promptPreview}, null, 2);
         details.append(summary, plan);
-        previewRegion.replaceChildren(details);
+        const heading = document.createElement("h3");
+        heading.textContent = "What the AIs will see on the first try";
+        heading.tabIndex = -1;
+        const prompts = document.createDocumentFragment();
+        for (const item of data.promptPreview) {
+            const story = data.scenarioSnapshots.find(snapshot => snapshot.id === item.paradoxId);
+            const section = document.createElement("details");
+            const label = document.createElement("summary");
+            label.textContent = `${story?.title || item.paradoxId} · ${item.modelName}`;
+            const question = document.createElement("p");
+            question.textContent = item.prompt;
+            section.append(label, question);
+            prompts.append(section);
+        }
+        previewRegion.replaceChildren(heading, prompts, details);
+        heading.focus();
     } catch {
         showError("The preview could not load. Try again.");
     } finally {
@@ -154,10 +173,10 @@ function refreshPresetOptions(selected = "") {
 }
 
 document.getElementById("saveExperimentPreset").addEventListener("click", () => {
-    if (!titleField.value.trim()) return showError("Name this setup in the Experiment Title field first.");
+    if (!titleField.value.trim()) return showError("Give your test a name in step 3 first.");
     try {
         const title = titleField.value.trim();
-        const setup = {title, models: checked(modelSelect), scenarios: checked(scenarioSelect),
+        const setup = {title, models: selectedModelIds(), scenarios: experimentPayload().paradoxIds,
             iterations: Number(iterationField.value), shuffle: shuffleField.checked, seed: seedField.value};
         localStorage.setItem(presetKey, JSON.stringify([setup, ...presets().filter(item => item.title !== title)].slice(0, 25)));
         refreshPresetOptions(title);
@@ -169,7 +188,7 @@ document.getElementById("loadExperimentPreset").addEventListener("click", () => 
     try {
         const preset = presets().find(item => item.title === presetSelect.value);
         if (!preset) return showError("Choose a saved setup to restore.");
-        modelSelect.dispatchEvent(new CustomEvent("model-picker:restore", {detail: preset.models}));
+        modelPicker.dispatchEvent(new CustomEvent("model-picker:restore", {detail: preset.models}));
         for (const box of scenarioSelect.querySelectorAll("input[name=paradoxIds]")) {
             box.checked = Array.isArray(preset.scenarios) && preset.scenarios.includes(box.value);
         }

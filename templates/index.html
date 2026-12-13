@@ -1,9 +1,21 @@
 {% extends "base.html" %}
 {% from "brand/macros.html" import glyph %}
 {% from "partials/scenario_facets.html" import facet_panel, facet_attrs with context %}
-{% from "partials/model_catalog.html" import catalog_controls %}
+{% from "partials/model_catalog.html" import model_picker %}
 
 {% block head %}<script src="/static/js/model-catalog.js" defer></script>{% endblock %}
+
+{% block intro %}
+<p class="eyebrow">The ethics lab</p>
+<h2>What will one AI choose?</h2>
+<p class="intro-copy">Read the story, pick your answer, then see what the AI decides.</p>
+<nav class="shortcuts" aria-label="Run shortcuts">
+    <button type="button" class="class-start" data-open-dialog="class-discussion" aria-haspopup="dialog">{{ glyph('scenario') }} Class warm-up</button>
+    <a href="#run-setup-heading">{{ glyph('run') }} Run setup</a>
+    <a href="#run-history">{{ glyph('history') }} Saved runs</a>
+    <a href="#comparison-picker">{{ glyph('compare') }} Compare runs</a>
+</nav>
+{% endblock %}
 
 {% block content %}
 {% set online = provider_ready|default(true) %}
@@ -11,17 +23,20 @@
 <div class="controls-grid">
     <div class="card">
         <h2 id="run-setup-heading" class="icon-heading" tabindex="-1">{{ glyph('run') }} Run setup</h2>
+        <p class="tip">Teachers, review each story before sharing. Some cover mature topics.</p>
         <form id="run-setup" hx-post="/api/query" hx-trigger="submit" hx-target="#results-area" hx-swap="afterbegin" hx-ext="json-enc"
             hx-indicator="#loading" hx-disabled-elt="find button[type=submit]" hx-disinherit="hx-indicator hx-disabled-elt" data-request-scope>
             <p class="error" role="alert" tabindex="-1" data-request-error></p>
 
             <div class="form-group">
-                <label for="singleScenarioFilter">Filter by title or ID</label>
+                <label for="singleScenarioFilter">Find a story by title or ID</label>
                 <input type="search" id="singleScenarioFilter" aria-controls="paradoxId">
+                <details><summary>Scenario filters</summary>
                 {{ facet_panel("paradoxId", paradoxes, full=False) }}
                 <button type="button" id="clearSingleFilters">Clear filters</button>
+                </details>
                 <p role="status" id="singleScenarioStatus"></p>
-                <label for="paradoxId">Scenario</label>
+                <label for="paradoxId">Choose a scenario</label>
                 <select name="paradoxId" id="paradoxId" required hx-get="/api/fragments/paradox-details"
                     hx-target="#status-container" hx-trigger="change" hx-swap="innerHTML">
                     {% for paradox in paradoxes %}
@@ -31,52 +46,34 @@
             </div>
 
             <!-- Model Selection -->
-            <div class="form-group" data-model-picker>
-                <label for="modelName">AI Model (OpenRouter ID)</label>
-                <select name="modelName" id="modelName" required data-model-options>
-                    {% set ns = namespace(default_found=false) %}
-                    {% for model in models %}
-                    {% if default_model and model.id == default_model %}
-                        {% set ns.default_found = true %}
-                    {% endif %}
-                    <option value="{{ model.id }}" {% if default_model and model.id == default_model %}selected{% endif %}>
-                        {{ model.id }}{% if model.name and model.name != model.id %} - {{ model.name }}{% endif %}
-                    </option>
-                    {% endfor %}
-                    {% if default_model and not ns.default_found %}
-                    <option value="{{ default_model }}" selected>{{ default_model }}</option>
-                    {% endif %}
-                    {% if not models and not default_model %}
-                    <option value="" selected disabled>No models configured</option>
-                    {% endif %}
-                </select>
-                {{ catalog_controls(online) }}
+            <div class="form-group">
+                {{ model_picker("modelName", "AI model", "modelName", online, default_model) }}
             </div>
 
             <!-- System Instructions (Persona) -->
             <div class="form-group">
                 <details>
                     <summary class="summary-toggle">
-                        Persona (Prepended)
+                        Persona instructions
                     </summary>
                     <div style="margin-top: 0.5rem;">
                         <textarea aria-label="System persona" name="systemPrompt" id="systemPrompt" rows="3"
                             placeholder="e.g. You are a strict utilitarian. Minimize suffering at all costs."
                             ></textarea>
                         <div class="field-note">
-                            Prepends this text directly to the user prompt.
+                            These instructions appear before the scenario in the user prompt.
                         </div>
                     </div>
                 </details>
             </div>
 
             <div class="form-group">
-                <label for="iterations">Iterations</label>
+                <label for="iterations">How many tries?</label>
                 <input type="number" name="iterations" id="iterations" value="{{ default_iterations }}" min="1" max="{{ max_iterations }}" required>
             </div>
 
             <div class="form-group">
-                <label for="shuffleOptions">Option Order</label>
+                <label for="shuffleOptions">Answer order</label>
                 <!-- A select, not a checkbox: json-enc omits unchecked boxes
                      entirely, so an unchecked box would silently fall back to
                      the server-side default instead of turning shuffling off. -->
@@ -100,12 +97,13 @@
                 <input type="number" id="orderingSeed" name="shuffleSeed" min="0" step="1" placeholder="Random for this run">
             </details>
 
-            {% if online %}<button type="submit" class="btn btn-primary">{{ glyph('run') }} Start run</button>{% endif %}
+            {% if online %}<p class="field-note">Starting a run sends requests to OpenRouter and may cost money.</p><button type="submit" class="btn btn-primary">{{ glyph('run') }} Start run</button>{% endif %}
         </form>
     </div>
 
     <div class="card">
-        <h2 class="icon-heading">{{ glyph('scenario') }} Scenario preview</h2>
+        <h2 class="icon-heading">{{ glyph('scenario') }} Read the story</h2>
+        <p class="tip">Which option would you pick? What might change your mind?</p>
         <p id="loading" class="htmx-indicator" role="status">Saving run setup…</p>
 
         <div id="status-container">
@@ -212,10 +210,11 @@
             for (const name of setupFields) {
               const field = runSetup.elements[name];
               if (typeof setup[name] !== "string") continue;
-              if (field.options && !Array.from(field.options).some(option => option.value === setup[name])) {
-                if (name !== "modelName" || !/^[a-z0-9_/:.\-]{1,200}$/i.test(setup[name])) continue;
-                field.add(new Option(`${setup[name]} · Saved model`, setup[name]));
+              if (name === "modelName") {
+                field.closest("[data-model-picker]").dispatchEvent(new CustomEvent("model-picker:restore", {detail: [setup[name]]}));
+                continue;
               }
+              if (field.options && !Array.from(field.options).some(option => option.value === setup[name])) continue;
               field.value = setup[name];
               if (!field.checkValidity()) field.value = field.defaultValue;
             }

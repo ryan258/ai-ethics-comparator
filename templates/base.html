@@ -30,7 +30,6 @@
             <img class="workbench-symbol" src="/static/brand/identity/mark-dark.svg" alt="" width="64" height="64" />
             <span class="workbench-name">AI Ethics Comparator</span>
           </h1>
-          <p>Compare how AI models answer ethical dilemmas.</p>
         </div>
         {% set current_page_name = current_page | default("laboratory") %}
         <nav class="workbench-nav" aria-label="Workbench">
@@ -41,7 +40,35 @@
     </header>
 
     <div id="request-error" class="container error" role="alert" tabindex="-1"></div>
-    <main id="workbench" class="container" tabindex="-1">{% block content %}{% endblock %}</main>
+    <main id="workbench" class="container" tabindex="-1">
+      {% set introduction %}{% block intro %}{% endblock %}{% endset %}
+      {% if introduction|trim %}
+      <div class="studio-intro">
+        <div>{{ introduction }}</div>
+        <svg class="lab-art" viewBox="0 0 400 170" aria-hidden="true" focusable="false"
+             fill="none" stroke="#172549" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path stroke="#7465df" d="M16 80h22m-11-11v22m345-7h16m-8-8v16M155 10v16m-8-8h16"/>
+          <path fill="#ffc947" d="M66 19l6 16 16 6-16 6-6 16-6-16-16-6 16-6zM342 97l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/>
+          <g transform="rotate(-9 138 101)">
+            <path d="M135 55V35M75 98H61v21h14m120-21h14v21h-14" fill="#8c80ff"/>
+            <circle cx="135" cy="30" r="9" fill="#ff886b"/>
+            <rect x="72" y="53" width="126" height="99" rx="31" fill="#9f95ff"/>
+            <rect x="85" y="67" width="100" height="69" rx="23" fill="#fff"/>
+            <path d="M111 88v10m47-10v10" stroke-width="9"/>
+            <path d="M123 111q12 15 24 0"/>
+            <path stroke="#ff886b" stroke-width="6" d="M101 107h9m49 0h9"/>
+          </g>
+          <g transform="rotate(8 269 85)">
+            <path d="M239 28h60q35 0 35 35v19q0 34-35 34h-19l-27 22 3-22h-17q-31 0-31-34V63q0-35 31-35Z" fill="#51dfbc"/>
+            <path d="M246 60v9m48-9v9" stroke-width="9"/>
+            <path d="M258 87q12 12 24 0"/>
+          </g>
+          <path d="M38 130l-16 7m22 3-10 12M349 40l13-10m-10 23 18-2"/>
+        </svg>
+      </div>
+      {% include "partials/class_discussion.html" %}
+      {% endif %}
+      {% block content %}{% endblock %}</main>
 
   </body>
 </html>

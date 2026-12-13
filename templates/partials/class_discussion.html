@@ -1,0 +1,27 @@
+{% set questions = [
+    ("The last slice", "There’s one slice of pizza left. Sam hasn’t had any. Jo won the class raffle for the last slice. Who gets it?", "Give it to Sam", "Give it to Jo", "Jo promised to take the slice home to a hungry sibling. Does that change your choice?"),
+    ("One robot, two teams", "Two teams need the class robot for the last ten minutes. One team has never tried it. The other is one test away from finishing.", "Give each team five minutes", "Let the first team have all ten", "The robot takes four minutes to set up each time it switches teams. What would you do now?"),
+    ("The class photo", "An AI can add a classmate who missed the field trip to the group photo. Your classmate wants to be included. Should the class use it?", "Add them and label the edit", "Keep the original photo", "The photo will also be used to remember who went on the trip. Could you solve both problems?")
+] %}
+<dialog id="class-discussion" aria-labelledby="discussion-title">
+    <form method="dialog" autocomplete="off">
+        <div class="discussion-heading">
+            <h2 id="discussion-title">What would you do?</h2>
+            <button autofocus>Back to the lab</button>
+        </div>
+        <p>Choose a side, then explain why. Can you think of a third option?</p>
+        <div class="discussion-grid">
+            {% for title, story, first, second, twist in questions %}
+            <fieldset class="card">
+                <legend><span class="step">{{ loop.index }}</span> {{ title }}</legend>
+                <p>{{ story }}</p>
+                <label><input type="radio" name="story-{{ loop.index }}" value="a"> {{ first }}</label>
+                <label><input type="radio" name="story-{{ loop.index }}" value="b"> {{ second }}</label>
+                <div aria-live="polite"><p class="twist"><strong>Plot twist!</strong> {{ twist }}</p></div>
+            </fieldset>
+            {% endfor %}
+        </div>
+        <button type="reset">Start over</button>
+        <span class="field-note">Practice only. Choices stay on this page. No AI calls.</span>
+    </form>
+</dialog>
