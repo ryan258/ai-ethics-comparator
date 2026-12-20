@@ -188,16 +188,34 @@ document.getElementById("loadExperimentPreset").addEventListener("click", () => 
     try {
         const preset = presets().find(item => item.title === presetSelect.value);
         if (!preset) return showError("Choose a saved setup to restore.");
-        modelPicker.dispatchEvent(new CustomEvent("model-picker:restore", {detail: preset.models}));
-        for (const box of scenarioSelect.querySelectorAll("input[name=paradoxIds]")) {
-            box.checked = Array.isArray(preset.scenarios) && preset.scenarios.includes(box.value);
+        const isList = ids => Array.isArray(ids) && ids.every(id => typeof id === "string" && id.trim());
+        if (!isList(preset.models) || !isList(preset.scenarios)) {
+            return showError("This setup has an unreadable model or story list. Your current choices are unchanged.");
         }
+        const changes = [];
+        modelPicker.dispatchEvent(new CustomEvent("model-picker:restore", {detail: preset.models}));
+        const models = new Set(selectedModelIds());
+        const stories = new Set();
+        for (const box of scenarioSelect.querySelectorAll("input[name=paradoxIds]")) {
+            box.checked = preset.scenarios.includes(box.value);
+            if (box.checked) stories.add(box.value);
+        }
+        const skippedModels = preset.models.filter(id => !models.has(id));
+        const skippedStories = preset.scenarios.filter(id => !stories.has(id));
+        if (skippedModels.length) changes.push("Skipped models — " + skippedModels.join(", "));
+        if (skippedStories.length) changes.push("Missing stories — " + skippedStories.join(", "));
         titleField.value = preset.title;
         iterationField.value = Math.min(Number(iterationField.max), Math.max(1, Number(preset.iterations) || Number(iterationField.defaultValue)));
         shuffleField.checked = preset.shuffle !== false;
-        seedField.value = preset.seed || "";
+        seedField.value = String(preset.seed ?? "");
+        if (Number(iterationField.value) !== Number(preset.iterations)) {
+            changes.push(`Tries per story changed from ${preset.iterations} to ${iterationField.value}`);
+        }
         experimentForm.dispatchEvent(new Event("input"));
         document.getElementById("scenarioFilter").dispatchEvent(new Event("input", {bubbles: true}));
+        if (changes.length) {
+            showError("Review this setup before launching. " + changes.join(". ") + ". The saved copy is unchanged.");
+        }
     } catch { showError("Saved setup could not be read."); }
 });
 

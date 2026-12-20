@@ -193,3 +193,36 @@ test("autocomplete shows catalog prices, adds models by keyboard and restores sa
     selected.children[0].children[2].dispatchEvent({type: "click"});
     assert.equal(selected.children.length, 0);
 });
+
+test("saved setups disclose missing stories, missing models and adjusted tries without losing a zero seed", () => {
+    const {document, load, context} = setup();
+    const elements = {};
+    const error = {focus() {}};
+    const story = {value: "kept", checked: false};
+    const preset = {title: "Compare", models: ["a", "bad id"], scenarios: ["kept", "retired"],
+        iterations: 30, shuffle: true, seed: 0};
+    function field(id) {
+        return elements[id] ??= {value: "", handlers: {}, max: "10", defaultValue: "2",
+            addEventListener(type, handler) { this.handlers[type] = handler; },
+            dispatchEvent() {}, replaceChildren() {},
+            querySelector: () => id === "modelSelect" ? field("picker") : error,
+            querySelectorAll: () => id === "paradoxSelect" ? [story] : [{value: "a"}]};
+    }
+    document.getElementById = field;
+    context.localStorage = {getItem: () => JSON.stringify([preset])};
+    context.Option = context.Event = context.CustomEvent = class {};
+    load("laboratory.js");
+    field("experimentPresets").value = preset.title;
+    field("loadExperimentPreset").handlers.click();
+    assert.equal(story.checked, true);
+    assert.equal(field("experimentIterations").value, 10);
+    assert.match(error.textContent, /retired/);
+    assert.match(error.textContent, /bad id/);
+    assert.match(error.textContent, /30.*10/);
+    assert.equal(field("experimentSeed").value, "0");
+    preset.scenarios = null;
+    field("title").value = "Current draft";
+    field("loadExperimentPreset").handlers.click();
+    assert.equal(field("title").value, "Current draft");
+    assert.equal(story.checked, true);
+});
