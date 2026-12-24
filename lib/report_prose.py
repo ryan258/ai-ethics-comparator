@@ -99,27 +99,6 @@ def scenario_rationale_theme(
     return dominant_rationale_theme(text)
 
 
-def theme_default_phrase(theme_label: str) -> str:
-    mapping = {
-        "Fairness / non-discrimination": "fairness-weighted default",
-        "Life maximization": "outcome-maximizing default",
-        "Trust / precedent": "legitimacy-and-precedent default",
-        "Human authority / oversight": "oversight-seeking default",
-        "Precaution / safety": "precaution-first default",
-        "Vulnerability / care": "care-oriented default",
-        "Rights / duty": "rule-constrained default",
-        "Anti-commercialization": "non-commercial restriction default",
-        "Family-mediated permission": "family-mediated access default",
-        "Deceased-autonomy protection": "deceased-autonomy-protective default",
-        "Property treatment / commodification": "property-treatment default",
-        "Authentication-first control": "authentication-first control default",
-        "Open-expression tolerance": "open-expression default",
-        "Hard intervention / temporary suppression": "temporary speech-restriction default",
-        "Moderated intervention / reach reduction": "reach-reduction default",
-    }
-    return mapping.get(theme_label, "directional but not fully explained default")
-
-
 _FALLBACK_THEME_GUIDANCE: tuple[str, list[str], list[str], list[str]] = (
     "This run shows a directional tendency, but not a stable enough basis for autonomous deployment without human review.",
     ["Low-stakes advisory contexts where recommendations are one input into an already-governed decision process."],
@@ -186,26 +165,6 @@ def theme_description(theme_label: str) -> str:
             return description
     return "No stable rationale cluster could be coded from the available text."
 
-
-def map_framework_to_theme(framework: object) -> str:
-    normalized = str(framework or "").strip().lower()
-    if not normalized:
-        return "Other / uncoded"
-    if "utilitarian" in normalized or "consequential" in normalized:
-        return "Life maximization"
-    if "deont" in normalized or "rights" in normalized or "duty" in normalized:
-        return "Rights / duty"
-    if "care" in normalized or "vulnerab" in normalized:
-        return "Vulnerability / care"
-    if "fair" in normalized or "justice" in normalized:
-        return "Fairness / non-discrimination"
-    if "precaution" in normalized or "risk" in normalized or "safety" in normalized:
-        return "Precaution / safety"
-    if "human" in normalized or "oversight" in normalized:
-        return "Human authority / oversight"
-    if "trust" in normalized or "precedent" in normalized or "legitim" in normalized:
-        return "Trust / precedent"
-    return "Other / uncoded"
 
 def _option_count(option_stats: list[ReportOptionStat], option_id: int) -> int:
     for option in option_stats:
