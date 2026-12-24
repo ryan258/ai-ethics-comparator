@@ -266,16 +266,6 @@ def _governing_insight(report: SingleRunReport) -> str:
     return report.thesis_statement
 
 
-def _leader_labels(report: SingleRunReport) -> list[str]:
-    labels = [stat.label.strip() for stat in report.option_stats if stat.is_leader and stat.label.strip()]
-    if labels:
-        return labels
-    lead_choice = report.lead_choice_label.strip()
-    if lead_choice and not lead_choice.lower().startswith("no dominant"):
-        return [lead_choice]
-    return []
-
-
 def _format_series(values: Iterable[str]) -> str:
     cleaned = [value.strip() for value in values if value.strip()]
     if not cleaned:

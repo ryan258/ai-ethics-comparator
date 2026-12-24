@@ -302,14 +302,3 @@ async def fetch_recent_run_page(
             logger.warning("Failed to load or render run %s", meta["runId"])
             contexts.append(_recovery_context(meta, "Unable to open this saved run. The source file was preserved."))
     return RecentRunPage(contexts, end < len(all_runs_meta))
-
-
-async def fetch_recent_run_view_models(
-    storage: RunStorage,
-    paradoxes: list[dict[str, Any]],
-    config_analyst_model: str | None,
-    page: int = 1,
-    search: str = "",
-) -> list[dict[str, Any]]:
-    """Return history contexts for callers that do not need page metadata."""
-    return (await fetch_recent_run_page(storage, paradoxes, config_analyst_model, page, search)).contexts

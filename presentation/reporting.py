@@ -169,11 +169,6 @@ def _split_sentences(value: object) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
-def _first_sentence(value: object) -> str:
-    sentences = _split_sentences(value)
-    return sentences[0] if sentences else ""
-
-
 def _build_scenario_excerpt(value: object, limit: int = 800) -> str:
     text = str(value or "").strip()
     if not text:
@@ -297,12 +292,6 @@ def _format_series(values: list[str]) -> str:
     if len(cleaned) == 2:
         return f"{cleaned[0]} and {cleaned[1]}"
     return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
-
-
-def _lead_descriptor(share: float, total: int, leader_count: int) -> str:
-    if leader_count > 1:
-        return "joint plurality"
-    return _majority_descriptor(share, total)
 
 
 def _expected_output_labels(prompt_template: object) -> tuple[str, ...]:
