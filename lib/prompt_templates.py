@@ -27,8 +27,3 @@ def read_prompt_template(path: str) -> str | None:
     except Exception as exc:  # noqa: BLE001 - any read failure degrades the same
         logger.error("Failed to load prompt template (%s): %s", path, exc)
         return None
-
-
-def clear_prompt_template_cache() -> None:
-    """Drop cached templates (dev utility; mirrors clear_paradox_cache)."""
-    read_prompt_template.cache_clear()

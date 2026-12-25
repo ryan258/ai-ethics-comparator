@@ -67,10 +67,6 @@ class ProviderUnavailableError(QueryExecutionError):
     """Provider execution is disabled in the local review session."""
 
 
-class RunCancelledError(QueryExecutionError):
-    """The run was cancelled by the user."""
-
-
 def safe_error_message(exc: BaseException) -> str:
     """Map an exception to a message that is safe to persist or show a client.
 
@@ -91,8 +87,6 @@ def safe_error_message(exc: BaseException) -> str:
         return "The provider timed out."
     if isinstance(exc, InvalidModelOutputError):
         return "The model returned unusable output."
-    if isinstance(exc, RunCancelledError):
-        return "Run cancelled by user."
     if isinstance(exc, ProviderRefusedError):
         return "The provider refused this request."
     if isinstance(exc, ProviderUnavailableError):

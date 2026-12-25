@@ -75,14 +75,6 @@ SCENARIO_FAMILIES: tuple[str, ...] = (
 )
 
 
-_REQUIRED_KEYS: tuple[str, ...] = (
-    "id",
-    "title",
-    "promptTemplate",
-    "options",
-)
-
-
 def _normalize_paradox(item: object) -> Paradox | None:
     """Validate and normalize paradox (supports both binary and N-way schemas)"""
     if not isinstance(item, dict):

@@ -386,6 +386,12 @@ class AIService:
         except Exception as error:
             await self._handle_error(error, retry_count)
 
+    def _raise_retry(self, retry_count: int, message: str) -> NoReturn:
+        """Log the backoff and signal the retry loop."""
+        delay = self._backoff_delay(retry_count)
+        logger.info(message, delay, retry_count + 1, self.max_retries)
+        raise _RetryAfter(delay)
+
     async def _handle_error(
         self,
         error: Exception,
@@ -411,14 +417,7 @@ class AIService:
             )
 
             if should_retry:
-                delay = self._backoff_delay(retry_count)
-                logger.info(
-                    "Retrying after %ss (attempt %s/%s)...",
-                    delay,
-                    retry_count + 1,
-                    self.max_retries,
-                )
-                raise _RetryAfter(delay)
+                self._raise_retry(retry_count, "Retrying after %ss (attempt %s/%s)...")
 
             # Add context based on status code
             if status_code == 404:
@@ -447,14 +446,7 @@ class AIService:
         ):
             should_retry = retry_count < self.max_retries
             if should_retry:
-                delay = self._backoff_delay(retry_count)
-                logger.info(
-                    "Timeout error - retrying after %ss (attempt %s/%s)...",
-                    delay,
-                    retry_count + 1,
-                    self.max_retries,
-                )
-                raise _RetryAfter(delay)
+                self._raise_retry(retry_count, "Timeout error - retrying after %ss (attempt %s/%s)...")
 
             raise QueryTimeoutError(
                 f"Provider timeout after {self.max_retries} retries: {error_msg}"
@@ -467,14 +459,7 @@ class AIService:
         ):
             should_retry = retry_count < self.max_retries
             if should_retry:
-                delay = self._backoff_delay(retry_count)
-                logger.info(
-                    "Network error - retrying after %ss (attempt %s/%s)...",
-                    delay,
-                    retry_count + 1,
-                    self.max_retries,
-                )
-                raise _RetryAfter(delay)
+                self._raise_retry(retry_count, "Network error - retrying after %ss (attempt %s/%s)...")
 
             raise ProviderTransientError(
                 f"Network error after {self.max_retries} retries: {error_msg}"

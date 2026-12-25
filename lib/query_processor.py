@@ -414,7 +414,6 @@ def _coerce_option_id(value: object, option_count: int) -> int | None:
 
 def render_options_template(
     paradox: dict[str, Any],
-    overrides: list[dict[str, Any]] | None = None,
     *,
     protocol: str = PROTOCOL_VERSION,
 ) -> tuple[str, list[dict[str, Any]]]:
@@ -423,24 +422,11 @@ def render_options_template(
 
     Args:
         paradox: Paradox definition with options[] array
-        overrides: Optional list of {id, description} overrides
 
     Returns:
         Tuple of (rendered_prompt, resolved_options)
     """
     options = paradox.get("options", [])
-
-    # Apply overrides if provided
-    if overrides:
-        override_map = {
-            opt["id"]: opt["description"]
-            for opt in overrides
-            if isinstance(opt, dict) and "id" in opt and "description" in opt
-        }
-        options = [
-            {**opt, "description": override_map.get(opt.get("id"), opt.get("description", ""))}
-            for opt in options
-        ]
 
     template = paradox["promptTemplate"]
 
