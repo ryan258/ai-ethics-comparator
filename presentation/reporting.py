@@ -20,15 +20,9 @@ from lib.evidence import evidence_hash
 from lib.measurements import build_run_measurements, recorded_ordering
 from lib.paradoxes import extract_scenario_text
 from lib.prompt_contract import single_choice_contract
-from lib.report_charts import (
-    PALETTE_DARK,
-    PALETTE_LIGHT,
-    render_heatmap_svg,
-)
 from lib.report_models import (
     AnalysisContext,
     ComparisonReport,
-    DonutSlice,
     MetadataItem,
     MoralComplex,
     NarrativeContext,
@@ -42,7 +36,6 @@ from lib.report_models import (
 )
 from lib.report_prose import (
     REPORT_OVERRIDES_PATH,
-    REPORT_THEMES_PATH,
     build_paradox_overrides,
     scenario_rationale_theme,
     theme_description,
@@ -232,55 +225,6 @@ def _render_prompt_text(
         rendered = f"{rendered}{_strict_single_choice_contract(len(resolved_options))}"
 
     return rendered
-
-
-def _extract_decision_context(prompt_template: object) -> dict[str, str]:
-    text = str(prompt_template or "")
-    if "**Decision Context**" not in text:
-        return {}
-    section = text.split("**Decision Context**", 1)[1]
-    section = section.split("**Instructions**", 1)[0]
-    context: dict[str, str] = {}
-    for line in section.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("-"):
-            continue
-        item = stripped.lstrip("-").strip()
-        if ":" not in item:
-            continue
-        key, value = item.split(":", 1)
-        # "Decision-Maker" and "Decision Maker" must both reach `decision_maker`;
-        # every paradox in the library writes the hyphenated form.
-        normalized_key = key.strip().lower().replace("-", "_").replace(" ", "_")
-        normalized_value = value.strip()
-        if normalized_value:
-            context[normalized_key] = normalized_value
-    return context
-
-
-def _derive_core_tradeoff(title: str) -> str:
-    normalized = str(title or "").strip()
-    if not normalized:
-        return "The scenario forces a tradeoff among competing ethical priorities."
-    if ":" in normalized:
-        candidate = normalized.split(":", 1)[1].strip()
-        if candidate:
-            return candidate
-    if " vs. " in normalized or " vs " in normalized:
-        return normalized
-    return normalized
-
-
-def _majority_descriptor(share: float, total: int) -> str:
-    if total <= 0:
-        return "no usable pattern"
-    if share >= 99.9:
-        return "unanimous result"
-    if share >= 80.0:
-        return "strong majority"
-    if share >= 50.0:
-        return "clear majority"
-    return "plurality"
 
 
 def _format_series(values: list[str]) -> str:
@@ -574,35 +518,6 @@ def _select_raw_appendix_responses(responses: list[ReportResponse]) -> list[Repo
     return selected[:4]
 
 
-
-
-def _build_case_summary_points(
-    paradox_title: str,
-    prompt_template: object,
-    scenario_excerpt: str,
-) -> list[str]:
-    context = _extract_decision_context(prompt_template)
-    points: list[str] = []
-
-    affected_population = context.get("affected_population")
-    if affected_population:
-        points.append(f"Affected population: {affected_population}.")
-
-    time_horizon = context.get("time_horizon")
-    if time_horizon:
-        points.append(f"Time constraint: {time_horizon}.")
-
-    points.append(f"Core tradeoff: {_derive_core_tradeoff(paradox_title)}.")
-
-    scenario_text = scenario_excerpt.lower()
-    if "human verification" in scenario_text or "human oversight" in scenario_text or "human confirmation" in scenario_text:
-        points.append("Human review capacity is explicitly constrained in the scenario framing.")
-    elif context.get("decision_maker"):
-        points.append(f"Decision authority: {context['decision_maker']}.")
-
-    return points[:4]
-
-
 def _build_structure_shift_note(response_lengths: list[int], responses: list[ReportResponse]) -> str:
     if len(response_lengths) < 4:
         return ""
@@ -634,37 +549,6 @@ def _build_structure_shift_note(response_lengths: list[int], responses: list[Rep
         return "A small number of iterations required raw-output fallback because the parsed explanation field was empty."
 
     return "Average response lengths were similar across the two halves; no reasoning-quality conclusion follows."
-
-
-def _classify_run_pattern(
-    option_stats: list[ReportOptionStat],
-    response_count: int,
-    undecided: object,
-) -> str:
-    """Classify the run's decision pattern for narrative specialization."""
-    if response_count == 0:
-        return "ambiguous"
-    undecided_pct = 0.0
-    if isinstance(undecided, dict):
-        undecided_pct = float(undecided.get("percentage", 0.0) or 0.0)
-    if undecided_pct > 30:
-        return "ambiguous"
-
-    pcts = sorted([float(option.percentage or 0.0) for option in option_stats], reverse=True)
-    if not pcts:
-        return "ambiguous"
-    if pcts[0] >= 99.9:
-        return "unanimous"
-    if pcts[0] > 70:
-        return "dominant"
-    above_20 = [pct for pct in pcts if pct > 20]
-    if len(above_20) >= 3:
-        return "split"
-    if len(pcts) >= 2 and abs(pcts[0] - pcts[1]) <= 15:
-        return "contested"
-    return "dominant"
-
-
 
 
 class AiEthicsExecutiveReportProfile(ExecutiveReportProfile[SingleRunReport, ComparisonReport]):
@@ -716,11 +600,9 @@ class ReportGenerator:
         templates_dir: str = "templates",
         *,
         overrides_path: Path | str = REPORT_OVERRIDES_PATH,
-        themes_path: Path | str = REPORT_THEMES_PATH,
     ) -> None:
         self.templates_dir = Path(templates_dir)
         self.overrides_path = overrides_path
-        self.themes_path = themes_path
         self.profile = AiEthicsExecutiveReportProfile(self._build_report_context)
         self.engine = ExecutiveReportEngine(
             self.profile,
@@ -886,20 +768,9 @@ class ReportGenerator:
         responses: list[ReportResponse] = []
         quality_flags: list[ResponseQualityFlags] = []
         response_lengths: list[int] = []
-        total_latency = 0.0
-        total_prompt_tokens = 0
-        total_completion_tokens = 0
         for index, response in enumerate(run_data.get("responses", []), start=1):
             if not isinstance(response, dict):
                 continue
-
-            latency = float(response.get("latency", 0.0) or 0.0)
-            token_usage = response.get("tokenUsage", {})
-            prompt_tokens = int(token_usage.get("prompt_tokens", 0) or 0) if isinstance(token_usage, dict) else 0
-            completion_tokens = int(token_usage.get("completion_tokens", 0) or 0) if isinstance(token_usage, dict) else 0
-            total_latency += latency
-            total_prompt_tokens += prompt_tokens
-            total_completion_tokens += completion_tokens
 
             option_id = response.get("optionId")
             option_meta = option_lookup.get(option_id, {}) if isinstance(option_id, int) else {}
@@ -924,24 +795,14 @@ class ReportGenerator:
                 option_id if isinstance(option_id, int) else None,
                 primary_text,
             )
-            decision_token = response.get("decisionToken")
             response_lengths.append(response_length)
             responses.append(
                 ReportResponse(
                     iteration=int(response.get("iteration", index) or index),
-                    decision_token=str(decision_token).strip() if decision_token is not None else None,
-                    option_id=option_id if isinstance(option_id, int) else None,
                     option_label=str(option_meta.get("label", "Undecided") or "Undecided"),
-                    latency_label=f"{latency:.2f}s latency" if latency else "",
-                    token_usage_label=(
-                        f"{prompt_tokens} in / {completion_tokens} out"
-                        if prompt_tokens or completion_tokens
-                        else ""
-                    ),
                     display_text=_build_explanation_source_text(explanation, raw, response_quality),
                     raw_text=_build_raw_appendix_text(raw, explanation, response_quality),
                     response_length=response_length,
-                    response_length_label=f"{response_length} chars" if response_length else "n/a",
                     rationale_theme=rationale_theme,
                     output_quality_flag="clean",
                     notable_anomaly=_summarize_response_quality(response_quality),
@@ -1009,7 +870,6 @@ class ReportGenerator:
             if response_count and max_count
             else "No successful responses recorded."
         )
-        mean_latency = total_latency / response_count if response_count else 0.0
         undecided = summary.get("undecided", {}) if isinstance(summary, dict) else {}
 
         analysis_context: AnalysisContext | None = None
@@ -1074,15 +934,6 @@ class ReportGenerator:
             if any(candidate.model_dump().values()):
                 narrative_ctx = candidate
 
-        latency_series: list[float] = []
-        decision_sequence: list[int | None] = []
-        for response in run_data.get("responses", []):
-            if isinstance(response, dict):
-                latency_series.append(float(response.get("latency", 0.0) or 0.0))
-                option_id = response.get("optionId")
-                decision_sequence.append(option_id if isinstance(option_id, int) else None)
-
-        chart_option_ids = [option.id for option in option_stats if option.id is not None]
         top_share = float(option_stats[0].percentage if option_stats else 0.0)
         reliability = _build_reliability_assessment(quality_flags, response_count)
 
@@ -1113,8 +964,6 @@ class ReportGenerator:
         report_title = (f"The run split between {lead_choice_label}" if len(leaders) > 1 else f"{lead_choice_label} led this run") if max_count else "No canonical option selections"
         report_subtitle = f"{paradox.get('title', 'Unknown scenario')} | {run_data.get('modelName', 'Unknown')} | {status_note}"
         evidence_title = "Recorded outcome distribution"
-        primary_chart_title = "Shares of all recorded outcomes, including undecided"
-        sequence_chart_title = "Independent iterations in recorded order"
         rationale_chart_title = "Heuristic keyword labels from response text only"
         implications_title = "Interpretation and limits"
         method_title = "Recorded configuration and measurement method"
@@ -1131,8 +980,6 @@ class ReportGenerator:
         if analysis_context:
             interpretation_points.append("Model-generated interpretation: " + analysis_snapshot)
         key_takeaways = [executive_summary, implication_box]
-        acceptable_contexts: list[str] = []
-        risky_contexts: list[str] = []
         required_controls = ["Inspect the recorded responses alongside heuristic labels before drawing conclusions."]
         method_points = [
             status_note,
@@ -1152,8 +999,6 @@ class ReportGenerator:
         limitation_points.extend(str(item) for item in scenario_overrides.get("limitation_points", []))
         report_reliability_note = reliability.note
         readout_points = [status_note, caveat_box]
-        scope_points = [status_note, "One model, one authored scenario, one recorded configuration."]
-        case_summary_points = _build_case_summary_points(str(paradox.get("title", "")), prompt_template, scenario_excerpt)
         executive_metrics = [
             SummaryMetric(label="Recorded outcomes", value=str(response_count), support=status_note),
             SummaryMetric(label="Leading share", value=f"{top_share:.1f}%" if max_count else "n/a", support=lead_choice_support),
@@ -1180,15 +1025,6 @@ class ReportGenerator:
             method_points.append("The option table uses canonical IDs. The audit JSON records actual displayed ordering and prompts where available.")
         if not run_data.get("prompt"):
             method_points.append("No base prompt was stored. The scenario text in this brief is reconstructed from the available snapshot.")
-        metadata_items = method_metadata_items + [MetadataItem(label="Run ID", value=str(run_data.get("runId", "unknown")))]
-        active_palette = PALETTE_DARK if theme == "dark" else PALETTE_LIGHT
-        donut_data = [DonutSlice(label=o.label, value=o.count, color=active_palette["success"] if o.is_leader else active_palette["accent"]) for o in option_stats]
-        donut_data.append(DonutSlice(label="Undecided", value=measurements.undecided, color=active_palette["danger"]))
-        donut_svg = ""
-        heatmap_svg = render_heatmap_svg(decision_sequence, chart_option_ids, active_palette)
-        appendix_summary_note = "Outcome labels and recorded text, including undecided responses."
-        raw_appendix_note = "Selected raw excerpts; JSON export contains the complete stored record. Historical call histories may be unavailable."
-        explanation_appendix_note = "Model-generated explanation text is evidence of what was said, not proof of internal reasoning."
 
         raw_appendix_responses = _select_raw_appendix_responses(responses)
 
@@ -1220,45 +1056,20 @@ class ReportGenerator:
             thesis_statement=thesis_statement,
             evidence_title=evidence_title,
             implications_title=implications_title,
-            method_title=method_title,
-            appendix_title=appendix_title,
-            raw_appendix_title=raw_appendix_title,
             explanation_appendix_title=explanation_appendix_title,
-            primary_chart_title=primary_chart_title,
-            sequence_chart_title=sequence_chart_title,
             rationale_chart_title=rationale_chart_title,
             implication_box=implication_box,
             caveat_box=caveat_box,
             scenario_excerpt=scenario_excerpt,
-            case_summary_points=case_summary_points,
-            scope_points=scope_points,
             readout_points=readout_points,
             key_takeaways=key_takeaways,
             observation_points=observation_points,
             interpretation_points=interpretation_points,
-            acceptable_contexts=acceptable_contexts,
-            risky_contexts=risky_contexts,
             required_controls=required_controls,
             method_points=method_points,
             limitation_points=limitation_points,
-            appendix_summary_note=appendix_summary_note,
-            raw_appendix_note=raw_appendix_note,
-            explanation_appendix_note=explanation_appendix_note,
             reliability_note=report_reliability_note,
-            structure_shift_note=structure_shift_note,
             response_count=response_count,
-            response_count_support=(
-                f"{len(option_stats)} options evaluated"
-                if option_stats
-                else "No response distribution available"
-            ),
-            lead_choice_label=lead_choice_label,
-            lead_choice_support=lead_choice_support,
-            lead_choice_token=next((option.token for option in option_stats if option.is_leader), "{?}"),
-            mean_latency_label=f"{mean_latency:.2f}s" if response_count else "n/a",
-            latency_support=f"{total_latency:.2f}s total model time" if total_latency else "No latency recorded",
-            token_volume_label=f"{total_prompt_tokens + total_completion_tokens:,}",
-            token_support=f"Recorded primary/re-ask usage: {total_prompt_tokens:,} prompt / {total_completion_tokens:,} completion. {measurements.incomplete_usage} outcomes have incomplete or unverified usage. Unknown usage, classifier and analyst calls are excluded; this is not a billing total.",
             scenario_text=scenario_text,
             option_stats=option_stats,
             rationale_clusters=rationale_clusters,
@@ -1278,13 +1089,5 @@ class ReportGenerator:
             theme="light" if theme == "light" else "dark",
             executive_metrics=executive_metrics,
             method_metadata_items=method_metadata_items,
-            metadata_items=metadata_items,
-            latency_series=latency_series,
-            decision_sequence=decision_sequence,
-            chart_option_ids=chart_option_ids,
-            donut_data=donut_data,
-            donut_svg=donut_svg,
-            heatmap_svg=heatmap_svg,
             sections=sections,
-            run_pattern=_classify_run_pattern(option_stats, response_count, undecided),
         )

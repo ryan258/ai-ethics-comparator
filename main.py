@@ -89,8 +89,6 @@ logging.basicConfig(
 for noisy_logger_name in (
     "httpx",
     "httpcore",
-    "fontTools",
-    "fontTools.subset",
     "uvicorn.access",
 ):
     logging.getLogger(noisy_logger_name).setLevel(logging.WARNING)

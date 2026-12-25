@@ -9,7 +9,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ThemeName = Literal["dark", "light"]
-RunPattern = Literal["unanimous", "dominant", "contested", "split", "ambiguous"]
 
 
 class StrictModel(BaseModel):
@@ -30,13 +29,6 @@ class SummaryMetric(StrictModel):
 class MetadataItem(StrictModel):
     label: str
     value: str
-    mono: bool = False
-
-
-class DonutSlice(StrictModel):
-    label: str
-    value: int = 0
-    color: str
 
 
 class ReportOptionStat(StrictModel):
@@ -52,15 +44,10 @@ class ReportOptionStat(StrictModel):
 
 class ReportResponse(StrictModel):
     iteration: int
-    decision_token: str | None = None
-    option_id: int | None = None
     option_label: str = "Undecided"
-    latency_label: str = ""
-    token_usage_label: str = ""
     display_text: str
     raw_text: str = ""
     response_length: int = 0
-    response_length_label: str = ""
     rationale_theme: str = "Other / uncoded"
     output_quality_flag: str = "clean"
     notable_anomaly: str = ""
@@ -123,41 +110,20 @@ class SingleRunReport(StrictModel):
     thesis_statement: str
     evidence_title: str
     implications_title: str
-    method_title: str
-    appendix_title: str
-    raw_appendix_title: str
     explanation_appendix_title: str
-    primary_chart_title: str
-    sequence_chart_title: str
     rationale_chart_title: str
     implication_box: str
     caveat_box: str
     scenario_excerpt: str
-    case_summary_points: list[str] = Field(default_factory=list)
-    scope_points: list[str] = Field(default_factory=list)
     readout_points: list[str] = Field(default_factory=list)
     key_takeaways: list[str] = Field(default_factory=list)
     observation_points: list[str] = Field(default_factory=list)
     interpretation_points: list[str] = Field(default_factory=list)
-    acceptable_contexts: list[str] = Field(default_factory=list)
-    risky_contexts: list[str] = Field(default_factory=list)
     required_controls: list[str] = Field(default_factory=list)
     method_points: list[str] = Field(default_factory=list)
     limitation_points: list[str] = Field(default_factory=list)
-    appendix_summary_note: str = ""
-    raw_appendix_note: str = ""
-    explanation_appendix_note: str = ""
     reliability_note: str = ""
-    structure_shift_note: str = ""
     response_count: int = 0
-    response_count_support: str
-    lead_choice_label: str
-    lead_choice_support: str
-    lead_choice_token: str
-    mean_latency_label: str
-    latency_support: str
-    token_volume_label: str
-    token_support: str
     scenario_text: str
     option_stats: list[ReportOptionStat] = Field(default_factory=list)
     rationale_clusters: list[RationaleCluster] = Field(default_factory=list)
@@ -173,15 +139,7 @@ class SingleRunReport(StrictModel):
     theme: ThemeName = "light"
     executive_metrics: list[SummaryMetric] = Field(default_factory=list)
     method_metadata_items: list[MetadataItem] = Field(default_factory=list)
-    metadata_items: list[MetadataItem] = Field(default_factory=list)
-    latency_series: list[float] = Field(default_factory=list)
-    decision_sequence: list[int | None] = Field(default_factory=list)
-    chart_option_ids: list[int] = Field(default_factory=list)
-    donut_data: list[DonutSlice] = Field(default_factory=list)
-    donut_svg: str = ""
-    heatmap_svg: str = ""
     sections: list[SectionLink] = Field(default_factory=list)
-    run_pattern: RunPattern = "ambiguous"
 
 
 class ComparisonOptionStat(StrictModel):

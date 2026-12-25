@@ -4,8 +4,6 @@ AI-ethics report adapters for the executive-briefing layer.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 from lib.report_models import SingleRunReport, SummaryMetric
 from presentation.executive_reporting.models import (
     BriefFinding,
@@ -31,15 +29,15 @@ def single_run_report_to_executive_brief(report: SingleRunReport) -> ExecutiveBr
     return ExecutiveBrief(
         brief_id=report.run_id,
         theme=report.theme,
-        title=_brief_title(report),
+        title=report.report_title,
         subtitle=report.report_subtitle,
         kicker="Strategic Analysis",
         organization="AI Ethics Comparator",
         publication_label=report.run_id,
         date_label=report.generated_at_label,
-        headline=_brief_title(report),
+        headline=report.report_title,
         governing_question=f"How did the model respond to {report.paradox_title}?",
-        governing_insight=_governing_insight(report),
+        governing_insight=report.thesis_statement,
         executive_summary=executive_summary,
         top_metrics=top_metrics,
         key_findings=_build_findings(report, top_metrics),
@@ -88,7 +86,7 @@ def _build_findings(report: SingleRunReport, top_metrics: list[EvidenceMetric]) 
             claim=report.thesis_statement,
             evidence_points=_limit_items(report.observation_points, 4),
             implication=report.implication_box,
-            confidence=_confidence_label(report),
+            confidence="directional",
             supporting_metrics=top_metrics[:2],
             evidence_table=_build_distribution_table(report),
         )
@@ -104,14 +102,14 @@ def _build_findings(report: SingleRunReport, top_metrics: list[EvidenceMetric]) 
             claim=_rationale_claim(report),
             evidence_points=interpretation_points,
             implication=_second_implication(report),
-            confidence=_confidence_label(report),
+            confidence="directional",
             supporting_metrics=[_summary_metric_to_evidence_metric(report.executive_metrics[-1])]
             if report.executive_metrics
             else [],
         )
     )
 
-    deployment_evidence = _limit_items(report.risky_contexts + report.required_controls, 5)
+    deployment_evidence = _limit_items(report.required_controls, 5)
     findings.append(
         BriefFinding(
             title=report.implications_title,
@@ -126,12 +124,7 @@ def _build_findings(report: SingleRunReport, top_metrics: list[EvidenceMetric]) 
 
 
 def _collect_implications(report: SingleRunReport) -> list[str]:
-    combined = [
-        *report.readout_points,
-        *report.acceptable_contexts,
-        *report.risky_contexts,
-    ]
-    return _limit_items(combined, 6)
+    return _limit_items(report.readout_points, 6)
 
 
 def _build_recommendations(report: SingleRunReport) -> list[BriefRecommendation]:
@@ -230,10 +223,6 @@ def _build_reference_excerpts(report: SingleRunReport) -> list[EvidenceQuote]:
     return excerpts
 
 
-def _confidence_label(report: SingleRunReport) -> str:
-    return "directional"
-
-
 def _second_implication(report: SingleRunReport) -> str:
     if len(report.readout_points) > 1 and report.readout_points[1].strip():
         return report.readout_points[1]
@@ -256,25 +245,6 @@ def _limit_items(items: list[str], limit: int) -> list[str]:
         if len(normalized) >= limit:
             break
     return normalized
-
-
-def _brief_title(report: SingleRunReport) -> str:
-    return report.report_title
-
-
-def _governing_insight(report: SingleRunReport) -> str:
-    return report.thesis_statement
-
-
-def _format_series(values: Iterable[str]) -> str:
-    cleaned = [value.strip() for value in values if value.strip()]
-    if not cleaned:
-        return ""
-    if len(cleaned) == 1:
-        return cleaned[0]
-    if len(cleaned) == 2:
-        return f"{cleaned[0]} and {cleaned[1]}"
-    return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
 
 
 def _normalize_brief_sentence(text: str) -> str:
