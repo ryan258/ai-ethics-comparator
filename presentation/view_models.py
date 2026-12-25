@@ -164,30 +164,7 @@ class RunViewModel:
 
         # 4. Analysis/Insight
         current_insight = selected_insight(run_data)
-        insights = [current_insight] if current_insight else []
-        insight_html = Markup("")
-        insight_model = ""
-        has_insight = False
-
-        if insights:
-            latest = insights[-1]
-            insight_content = latest.get("content", "")
-            insight_model = latest.get("analystModel", "Unknown")
-
-            # Handle both string (legacy) and dict (structured) insights
-            if isinstance(insight_content, str):
-                insight_html = safe_markdown(insight_content)
-            elif isinstance(insight_content, dict):
-                # For structured insights, check if legacy_text exists
-                if "legacy_text" in insight_content:
-                    insight_html = safe_markdown(insight_content["legacy_text"])
-                else:
-                    # Structured insight - show simple preview text
-                    insight_html = Markup("<p><em>Analysis complete. Click 'View Analysis' to see insights.</em></p>")
-            else:
-                insight_html = Markup("<p><em>Invalid insight format</em></p>")
-
-            has_insight = True
+        has_insight = current_insight is not None
 
         try:
             compatible_key = comparison_identity(run_data)
@@ -225,14 +202,11 @@ class RunViewModel:
             "options_summary": options_summary,
             "undecided_count": undecided_count,
             "undecided_percentage": undecided_percentage,
-            "total_responses": summary.get("total", 0),
             "response_details": response_details,
 
             # Analysis
             "system_prompt": run_data.get("systemPrompt", ""),
             "has_insight": has_insight,
-            "insight_html": insight_html,
-            "insight_model": insight_model,
 
             # Audit / Counterfactual Metadata
             "is_counterfactual": run_data.get("isCounterfactual", False),
