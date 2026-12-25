@@ -23,7 +23,7 @@ The local gate and CI run pinned Ruff, focused core typing (including `lib/openr
 | `paradoxes.json` and `scenario_packs.json` | Scenario definitions, authored annotations, and curated packs |
 | OpenRouter catalog | Model identifiers and listed token rates for autocomplete |
 | `report_overrides.json` | Authored limitations consumed by the current renderer |
-| `report_themes.json` | Historical report guidance |
+| `report_themes.json` | Historical report guidance (not loaded by current code) |
 | `results/` and `experiments/` | Workspace data under `APP_DATA_DIR` or the checkout |
 | `.env` | Local configuration and optional provider credentials |
 

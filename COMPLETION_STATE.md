@@ -1,18 +1,22 @@
 # Completion state
 
-## December 12, 2026 working tree
+## December 24, 2026 working tree
 
-Local changes following `a337800` promote **Experiments** to `/` (with `/runs` and legacy query redirects), refresh the local workbench in a light classroom layout with a client-side **Class warm-up** discussion dialog (standalone reports keep their Candlelight tokens), add direct experiment launch (`POST /api/experiments?launch=true`) and live OpenRouter model/price autocomplete (`GET /api/models/catalog`, removing static `models.json` and deriving fingerprint models from saved runs), and introduce annotation-independent ordering seeds, decision procedure compatibility (`executionRevision`), submission and usage records, nested evidence validation, matrix continuation limits, read-only bundle verification (`scripts/preview_bundle.py`), separate polling status, selection controls, and protected annotation backfill. See the [worked study](HANDBOOK.md#worked-study) and the [execution contracts](docs/architecture/execution-context.md).
+Local changes following `242254d` harden Laboratory workbench interactions with Node regression coverage (`4474b6c`), add 12 Kobayashi Maru scenarios to `paradoxes.json` (`d0b1cca`, bringing the library to 210 scenarios), and remove unused core, reporting, and presentation code (`3ad7dce`, `c3bed05`, and this working tree): deleting `lib/report_charts.py`, dropping the unused `report_themes.json` loader and theme tables from `lib/report_prose.py`, pruning unused fields and models from `lib/report_models.py`, `presentation/reporting.py`, `presentation/executive_reporting/adapters/ai_ethics.py`, and `presentation/view_models.py`, deduplicating retry backoff handling in `lib/ai_service.py`, removing unused helpers/parameters in `lib/paradoxes.py`, `lib/prompt_templates.py`, `lib/query_errors.py`, and `lib/query_processor.py`, and dropping obsolete `fontTools` logger suppression from `main.py`.
 
 | Acceptance evidence | Status |
 | --- | --- |
-| Owner gate on these changes | Pending, including mocked provider and Node interaction regressions |
+| Owner gate on these changes | Pending (`bash scripts/verify_local.sh` against the exact working tree) |
 | Browser and keyboard or voice walkthrough | Pending |
 | Long-form PDF, slide and PowerPoint inspection | Pending |
 | Deliberately bounded live provider verification | Pending owner decision |
 | Independent annotation and rubric calibration | Pending human review |
 
 Record the revision and local changes alongside the owner result. An index or previous passing run cannot establish acceptance of this working tree.
+
+## December 12, 2026 historical working tree
+
+Local changes following `a337800` promoted **Experiments** to `/` (with `/runs` and legacy query redirects), refreshed the local workbench in a light classroom layout with a client-side **Class warm-up** discussion dialog (standalone reports keep their Candlelight tokens), added direct experiment launch (`POST /api/experiments?launch=true`) and live OpenRouter model/price autocomplete (`GET /api/models/catalog`, removing static `models.json` and deriving fingerprint models from saved runs), and introduced annotation-independent ordering seeds, decision procedure compatibility (`executionRevision`), submission and usage records, nested evidence validation, matrix continuation limits, read-only bundle verification (`scripts/preview_bundle.py`), separate polling status, selection controls, and protected annotation backfill. See the [worked study](HANDBOOK.md#worked-study) and the [execution contracts](docs/architecture/execution-context.md).
 
 ## November 12, 2026 historical working tree
 

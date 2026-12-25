@@ -51,7 +51,7 @@ History supports search, pagination, and recovery details for damaged records. S
 
 **Reports** include single-run briefs, comparison reports, square insight slides, a redacted outcome brief, JSON, and PowerPoint. HTML offers light and dark themes where supported. Inspect PDF pagination and PowerPoint layout in the application that will deliver the artifact.
 
-**Content** includes a governance starter pack and a larger exploratory scenario library. Source families (`family`) and ethical dimensions (`dimensions`) power faceted discovery in the pickers, while `category` preserves free-text provenance. Dimension tags are model-reviewed (pending human validation), and rubrics remain authored annotations. [Content codebook](docs/content-codebook.md)
+**Content** includes a governance starter pack and a larger exploratory scenario library (including the Kobayashi Maru scenarios). Source families (`family`) and ethical dimensions (`dimensions`) power faceted discovery in the pickers, while `category` preserves free-text provenance. Dimension tags are model-reviewed (pending human validation), and rubrics remain authored annotations. [Content codebook](docs/content-codebook.md)
 
 ## Configuration
 

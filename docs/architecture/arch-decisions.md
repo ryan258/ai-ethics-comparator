@@ -39,7 +39,7 @@
 - **Rule**: NEVER subclass service classes — compose via constructor injection
 
 ## D9: Scenario Prose as Data
-- Scenario definitions and authored annotations are data. The current renderer consumes scenario-specific limitations from `report_overrides.json`. Theme guidance in `report_themes.json` is historical.
+- Scenario definitions and authored annotations are data. The current renderer consumes scenario-specific limitations from `report_overrides.json`. Theme guidance in `report_themes.json` is historical and no longer loaded by `lib/report_prose.py`; unused inline SVG chart helpers (`lib/report_charts.py`) have been removed.
 - **Rule**: `presentation/reporting.py` MUST NOT branch on a specific paradox ID
 - **Where**: `lib/report_prose.py` owns the rationale-theme taxonomy and all override resolution;
   `presentation/reporting.py` composes report context and never reads the JSON itself
